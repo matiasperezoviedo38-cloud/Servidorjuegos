@@ -134,14 +134,68 @@ mostrarEquipo = function()
     end)
 end
 
+-- ===== Ventana para escribir =====
+local function ventanaTexto(titulo, pista, numerico, alAceptar)
+    local layout = LinearLayout(service)
+    layout.setOrientation(LinearLayout.VERTICAL)
+    layout.setPadding(30, 30, 30, 30)
+    layout.setBackgroundColor(0xFFFFFFFF)
+
+    local t = TextView(service)
+    t.setText(titulo)
+    t.setTextSize(18)
+    t.setTextColor(0xFF000000)
+    layout.addView(t)
+
+    local e = EditText(service)
+    e.setHint(pista)
+    e.setContentDescription(pista)
+    e.setFocusable(true)
+    e.setFocusableInTouchMode(true)
+    if numerico then
+        e.setInputType(InputType.TYPE_CLASS_NUMBER)
+    end
+    layout.addView(e)
+
+    local bOk = Button(service)
+    bOk.setText("Aceptar")
+    bOk.setContentDescription("Aceptar lo que escribiste")
+    layout.addView(bOk)
+
+    local bNo = Button(service)
+    bNo.setText("Cancelar")
+    bNo.setContentDescription("Cancelar y volver")
+    layout.addView(bNo)
+
+    local d = LuaDialog(service)
+    d.setView(layout)
+    bOk.onClick = function()
+        local v = tostring(e.getText())
+        d.dismiss()
+        alAceptar(v)
+    end
+    bNo.onClick = function()
+        d.dismiss()
+    end
+    d.show()
+    hablar(titulo .. ". Toca dos veces el cuadro para escribir.")
+end
+
 -- ===== Menus =====
 mostrarUnirse = function()
     limpiar()
     texto("Unirse a una sala", 22, true, 0xFF2196F3)
     texto("Escribe el codigo de 5 numeros que te paso el anfitrion.", 14)
-    local c = campo("Codigo de la sala", true)
+    local codigo = ""
+    local etiqueta = texto("Codigo: todavia no escrito", 16)
+    boton("Escribir el codigo", "Escribir el codigo de la sala", 0xFF2196F3, function()
+        ventanaTexto("Codigo de la sala", "Codigo de la sala", true, function(v)
+            codigo = (v:gsub("%s+", ""))
+            etiqueta.setText("Codigo: " .. codigo)
+            hablar("Codigo " .. espaciar(codigo))
+        end)
+    end)
     boton("Unirme", "Unirme a la sala con ese codigo", 0xFF4CAF50, function()
-        local codigo = tostring(c.getText())
         if #codigo == 0 then
             hablar("Escribe el codigo primero.")
             return
@@ -249,14 +303,21 @@ mostrarNombre = function()
     limpiar()
     texto("Elige tu nombre de usuario", 22, true, 0xFF2196F3)
     texto("Debe tener entre 3 y 20 caracteres. No se permiten nombres groseros ni sexuales.", 14)
-    local c = campo("Escribe tu nombre de usuario", false)
+    local escrito = ""
+    local etiqueta = texto("Nombre: todavia no escrito", 16)
+    boton("Escribir mi nombre", "Escribir mi nombre de usuario", 0xFF2196F3, function()
+        ventanaTexto("Tu nombre de usuario", "Escribe tu nombre de usuario", false, function(v)
+            escrito = v
+            etiqueta.setText("Nombre: " .. v)
+            hablar("Tu nombre es " .. v)
+        end)
+    end)
     boton("Confirmar nombre", "Confirmar mi nombre de usuario", 0xFF4CAF50, function()
-        local n = tostring(c.getText())
-        if #n < 3 then
+        if #escrito < 3 then
             hablar("Escribe un nombre de al menos 3 letras.")
             return
         end
-        pedir("registrar", "&nombre=" .. enc(n), function(obj)
+        pedir("registrar", "&nombre=" .. enc(escrito), function(obj)
             if obj.optBoolean("ok") then
                 nombre = cad(obj, "nombre")
                 token = cad(obj, "token")
