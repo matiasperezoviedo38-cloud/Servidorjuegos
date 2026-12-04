@@ -1,5 +1,5 @@
--- VERSION: 1
--- NOTAS: Primera version del juego de boxeo. Salas privadas con codigo, ruleta de 10 armas, 3 rounds de 50 de vida y top 5.
+-- VERSION: 2
+-- NOTAS: Combate nuevo con guantes y trajes. Eliges hacia donde golpear y hacia donde cubrirte. Tienda, equipamiento y monedas. Eleccion de color rojo o azul. Voz de narrador, sonidos y musica de ambiente. Teclado arreglado.
 require "import"
 import "android.widget.*"
 import "android.view.*"
@@ -7,36 +7,50 @@ import "android.graphics.Typeface"
 import "android.text.InputType"
 import "android.os.Handler"
 import "android.os.Looper"
+import "android.content.Context"
+import "android.media.MediaPlayer"
 import "org.json.JSONObject"
 import "java.net.URLEncoder"
 
 local SERVIDOR = "https://servidorjuegos.vercel.app"
+local URL_SONIDOS = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/sonidos/"
 local prefs = service.getSharedPreferences("BoxeoPrefs", 0)
 local nombre = tostring(prefs.getString("nombre", ""))
 local token = tostring(prefs.getString("token", ""))
+local musicaActiva = prefs.getBoolean("musica", true)
 
 local codigoSala = nil
 local ultimoEvento = -1
-local turnoPrevio = ""
+local claveFase = ""
+local estadoPrevio = ""
 local jugadoresPrevios = -1
 local activo = true
 local relojIniciado = false
+local intervalo = 3500
 local ultimoErrorRed = 0
 local dlg = nil
 local raiz = nil
 local vSala = {}
+local perfil = nil
 
 local mostrarReglas, mostrarNombre, mostrarMenu, mostrarUnirse, mostrarTop, mostrarSala
+local mostrarTienda, mostrarEquipo, listaArticulos
 local consultarSala
+
+local DIRECCIONES = {"arriba", "centro", "derecha", "izquierda", "abajo"}
 
 local REGLAS = "Bienvenido al juego de boxeo.\n\n" ..
     "Como se juega:\n" ..
-    "- Son dos jugadores por sala. Uno crea la sala y comparte el codigo. El otro se une con ese codigo.\n" ..
-    "- El anfitrion inicia la partida.\n" ..
-    "- Cada round empieza con 50 de vida. Gana la partida quien gane 2 rounds.\n" ..
-    "- En tu turno giras la ruleta. Te toca un arma al azar: puno, palo, patada, botella, mancuerna, bate, pistola, martillo, escopeta o canon. Las armas mas fuertes salen muy poco. El arma le quita vida a tu rival.\n" ..
-    "- Si pasas 2 minutos sin jugar en tu turno, pierdes la partida.\n" ..
-    "- La partida dura maximo 10 minutos. Si se acaba el tiempo, gana quien tenga mas rounds. Si empatan, gana quien tenga mas vida. Si todo es igual, queda empate.\n" ..
+    "- Son dos luchadores por sala. Uno crea la sala y comparte el codigo. El otro se une con ese codigo.\n" ..
+    "- Antes de empezar, cada uno elige su color: rojo o azul. Si el otro ya eligio uno, te queda el otro.\n" ..
+    "- El anfitrion inicia la pelea.\n" ..
+    "- Son 3 rounds. Cada round empieza con 30 de vida. Gana la pelea quien gane 2 rounds.\n" ..
+    "- Se pelea por turnos. El que ataca elige hacia donde golpear: arriba, centro, derecha, izquierda o abajo. Despues el que defiende tiene 10 segundos para elegir hacia donde cubrirse.\n" ..
+    "- Si cubres la misma direccion del golpe, recibes la mitad del dano. Si no, recibes el dano completo. A veces un golpe falla y a veces es critico.\n" ..
+    "- Tus guantes definen cuanto dano haces. Tu traje reduce el dano que recibes.\n" ..
+    "- Ganar una pelea en linea te da 3 monedas. Con monedas compras guantes y trajes mejores en la tienda.\n" ..
+    "- Si pasas 2 minutos sin atacar en tu turno, pierdes.\n" ..
+    "- La pelea dura maximo 10 minutos. Si se acaba el tiempo, gana quien tenga mas rounds. Si empatan, gana quien tenga mas vida. Si todo es igual, queda empate.\n" ..
     "- Cada victoria suma al ranking de los 5 mejores luchadores.\n\n" ..
     "Normas:\n" ..
     "- No se permiten nombres groseros ni sexuales.\n" ..
@@ -58,6 +72,114 @@ local function cad(obj, clave)
     return v
 end
 
+local function aLista(jarr)
+    local t = {}
+    for i = 0, jarr.length() - 1 do
+        table.insert(t, jarr.getInt(i))
+    end
+    return t
+end
+
+local function contiene(lista, valor)
+    for _, v in ipairs(lista) do
+        if v == valor then
+            return true
+        end
+    end
+    return false
+end
+
+-- ===== Sonidos =====
+local reproductores = {}
+
+local function crearReproductor(archivo, volumen, bucle, empezar)
+    local entrada = {listo = false, error = false, pendiente = empezar}
+    local ok = pcall(function()
+        local m = MediaPlayer()
+        entrada.m = m
+        m.setDataSource(URL_SONIDOS .. archivo)
+        m.setVolume(volumen, volumen)
+        m.setLooping(bucle)
+        m.setOnPreparedListener(luajava.createProxy("android.media.MediaPlayer$OnPreparedListener", {
+            onPrepared = function(mp)
+                entrada.listo = true
+                if entrada.pendiente then
+                    mp.start()
+                end
+            end
+        }))
+        m.setOnErrorListener(luajava.createProxy("android.media.MediaPlayer$OnErrorListener", {
+            onError = function(mp, a, b)
+                entrada.error = true
+                return true
+            end
+        }))
+        m.prepareAsync()
+    end)
+    if not ok then
+        entrada.error = true
+    end
+    reproductores[archivo] = entrada
+    return entrada
+end
+
+local function efecto(archivo)
+    pcall(function()
+        local e = reproductores[archivo]
+        if not e then
+            crearReproductor(archivo, 0.8, false, true)
+        elseif e.listo and not e.error then
+            e.m.seekTo(0)
+            e.m.start()
+        end
+    end)
+end
+
+local function precargarEfectos()
+    for _, a in ipairs({"golpe.mp3", "bloqueo.mp3", "falla.mp3", "critico.mp3", "campana.mp3"}) do
+        if not reproductores[a] then
+            crearReproductor(a, 0.8, false, false)
+        end
+    end
+end
+
+local function iniciarMusica()
+    if not musicaActiva then
+        return
+    end
+    pcall(function()
+        local e = reproductores["ambiente.mp3"]
+        if not e then
+            crearReproductor("ambiente.mp3", 0.15, true, true)
+        elseif e.listo and not e.error and not e.m.isPlaying() then
+            e.m.start()
+        end
+    end)
+end
+
+local function detenerMusica()
+    pcall(function()
+        local e = reproductores["ambiente.mp3"]
+        if e then
+            e.pendiente = false
+            if e.listo and not e.error and e.m.isPlaying() then
+                e.m.pause()
+            end
+        end
+    end)
+end
+
+local function liberarSonidos()
+    for k, e in pairs(reproductores) do
+        pcall(function()
+            e.pendiente = false
+            e.m.release()
+        end)
+    end
+    reproductores = {}
+end
+
+-- ===== Red =====
 local function pedir(accion, extra, alRecibir)
     local url = SERVIDOR .. "/api?accion=" .. accion
     if nombre ~= "" then
@@ -88,6 +210,34 @@ local function pedir(accion, extra, alRecibir)
     end)
 end
 
+local function leerPerfil(obj)
+    if not obj.has("perfil") then
+        return
+    end
+    local p = obj.getJSONObject("perfil")
+    local nuevo = {
+        monedas = p.optInt("monedas"),
+        guantes = aLista(p.getJSONArray("guantes")),
+        trajes = aLista(p.getJSONArray("trajes")),
+        eqG = p.optInt("eqG"),
+        eqT = p.optInt("eqT"),
+        catG = {},
+        catT = {},
+    }
+    local cg = p.getJSONArray("catG")
+    for i = 0, cg.length() - 1 do
+        local a = cg.getJSONObject(i)
+        nuevo.catG[a.getInt("id")] = {n = cad(a, "n"), d = a.optInt("d"), p = a.optInt("p"), m = cad(a, "m")}
+    end
+    local ct = p.getJSONArray("catT")
+    for i = 0, ct.length() - 1 do
+        local a = ct.getJSONObject(i)
+        nuevo.catT[a.getInt("id")] = {n = cad(a, "n"), r = a.optInt("r"), p = a.optInt("p"), m = cad(a, "m")}
+    end
+    perfil = nuevo
+end
+
+-- ===== Piezas de pantalla =====
 local function margen(vista, abajo)
     local p = LinearLayout.LayoutParams(-1, -2)
     p.setMargins(0, 0, 0, abajo or 15)
@@ -122,15 +272,28 @@ local function boton(etiqueta, descripcion, color, accion)
     return b
 end
 
+local function mostrarTeclado(e)
+    pcall(function()
+        e.requestFocus()
+        local imm = service.getSystemService(Context.INPUT_METHOD_SERVICE)
+        imm.showSoftInput(e, 0)
+    end)
+end
+
 local function campo(pista, numerico)
     local e = EditText(service)
     e.setHint(pista)
     e.setContentDescription(pista)
+    e.setFocusable(true)
+    e.setFocusableInTouchMode(true)
     if numerico then
         e.setInputType(InputType.TYPE_CLASS_NUMBER)
     end
     e.setPadding(20, 20, 20, 20)
     margen(e, 20)
+    e.onClick = function()
+        mostrarTeclado(e)
+    end
     raiz.addView(e)
     return e
 end
@@ -158,9 +321,38 @@ end
 local function entrarSala(codigo)
     codigoSala = tostring(codigo)
     ultimoEvento = -1
-    turnoPrevio = ""
+    claveFase = ""
+    estadoPrevio = ""
     jugadoresPrevios = -1
+    intervalo = 3500
     mostrarSala()
+end
+
+-- ===== Sala y combate =====
+local function colorDe(colores, jugador)
+    local c = cad(colores, jugador)
+    if c == "" then
+        return "sin color"
+    end
+    return c
+end
+
+local function introCombate(lista, colores)
+    local rojo, azul = nil, nil
+    for _, j in ipairs(lista) do
+        if cad(colores, j) == "rojo" then
+            rojo = j
+        else
+            azul = j
+        end
+    end
+    rojo = rojo or lista[1]
+    azul = azul or lista[2]
+    return "Comienza el combate de boxeo. En la esquina roja, el luchador " .. rojo ..
+        ". En la esquina azul, el luchador " .. azul ..
+        ". Los luchadores entran al cuadrilatero y se encuentran. El luchador rojo, " .. rojo ..
+        ", camina hacia adelante, y el luchador azul, " .. azul ..
+        ", se pone enfrente de el. La pelea empieza en. Tres. Dos. Uno. "
 end
 
 local function dibujarSala(s)
@@ -172,22 +364,34 @@ local function dibujarSala(s)
     for i = 0, jugadores.length() - 1 do
         table.insert(lista, tostring(jugadores.getString(i)))
     end
+    local colores = s.getJSONObject("colores")
     local estado = cad(s, "estado")
+    local fase = cad(s, "fase")
     local anfitrion = cad(s, "anfitrion")
-    local turno = cad(s, "turno")
+    local atacante = cad(s, "atacante")
     local vida = s.getJSONObject("vida")
     local rondas = s.getJSONObject("rondas")
     local soyAnfitrion = (anfitrion == nombre)
+    local rival = ""
+    for _, j in ipairs(lista) do
+        if j ~= nombre then
+            rival = j
+        end
+    end
 
+    local descJug = {}
+    for _, j in ipairs(lista) do
+        table.insert(descJug, j .. " (" .. colorDe(colores, j) .. ")")
+    end
     local resumen = "Sala " .. codigoSala .. ". Anfitrion: " .. anfitrion ..
-        ".\nJugadores: " .. table.concat(lista, ", ") .. "."
+        ".\nLuchadores: " .. table.concat(descJug, ", ") .. "."
     if estado == "esperando" then
         if #lista < 2 then
-            resumen = resumen .. "\nEsperando a otro jugador. Comparte el codigo " .. codigoSala .. "."
+            resumen = resumen .. "\nEsperando a otro luchador. Comparte el codigo " .. codigoSala .. "."
         elseif soyAnfitrion then
-            resumen = resumen .. "\nYa son dos. Pulsa iniciar partida."
+            resumen = resumen .. "\nYa son dos. Elijan su color y pulsa iniciar pelea."
         else
-            resumen = resumen .. "\nEsperando a que el anfitrion inicie la partida."
+            resumen = resumen .. "\nElige tu color. Esperando a que el anfitrion inicie la pelea."
         end
     elseif estado == "jugando" then
         resumen = resumen .. "\nRound " .. s.optInt("ronda") .. ". Tiempo restante: " ..
@@ -196,15 +400,24 @@ local function dibujarSala(s)
             resumen = resumen .. "\n" .. j .. ": vida " .. vida.optInt(j) ..
                 ", rounds ganados " .. rondas.optInt(j) .. "."
         end
-        resumen = resumen .. "\nTurno de " .. turno .. "."
+        if fase == "ataque" then
+            resumen = resumen .. "\nAtaca " .. atacante .. "."
+        else
+            resumen = resumen .. "\n" .. atacante .. " lanzo un golpe. " ..
+                (atacante == nombre and ("Esperando la defensa de " .. rival .. ".")
+                    or ("Elige hacia donde cubrirte. Te quedan " .. s.optInt("restDef") .. " segundos."))
+        end
     else
         local ganador = cad(s, "ganador")
         if ganador == "empate" then
-            resumen = resumen .. "\nLa partida termino en empate."
+            resumen = resumen .. "\nLa pelea termino en empate."
         else
-            resumen = resumen .. "\nLa partida termino. Ganador: " .. ganador .. "."
+            resumen = resumen .. "\nLa pelea termino. Ganador: " .. ganador .. "."
         end
         resumen = resumen .. "\n" .. cad(s, "motivo")
+        if s.optInt("premio") > 0 and ganador == nombre then
+            resumen = resumen .. "\nGanaste " .. s.optInt("premio") .. " monedas."
+        end
     end
     if vSala.ultimoResumen ~= resumen then
         vSala.ultimoResumen = resumen
@@ -215,6 +428,7 @@ local function dibujarSala(s)
     local ne = s.optInt("ne")
     local lineas = {}
     local nuevos = {}
+    local sonidoNuevo = ""
     for i = 0, eventos.length() - 1 do
         local e = eventos.getJSONObject(i)
         local id = e.getInt("id")
@@ -222,6 +436,10 @@ local function dibujarSala(s)
         table.insert(lineas, t)
         if ultimoEvento >= 0 and id > ultimoEvento then
             table.insert(nuevos, t)
+            local sn = cad(e, "s")
+            if sn ~= "" then
+                sonidoNuevo = sn
+            end
         end
     end
     local verLineas = {}
@@ -235,28 +453,69 @@ local function dibujarSala(s)
     end
     ultimoEvento = ne
 
-    local aviso = table.concat(nuevos, " ")
+    local aviso = ""
+    local esIntro = (estadoPrevio == "esperando" and estado == "jugando")
+    if esIntro then
+        aviso = introCombate(lista, colores) .. "Round 1. Pelea! "
+        iniciarMusica()
+        efecto("campana.mp3")
+    else
+        aviso = table.concat(nuevos, " ")
+        if sonidoNuevo ~= "" then
+            efecto(sonidoNuevo .. ".mp3")
+        end
+    end
+    if estado == "jugando" and estadoPrevio == "" then
+        iniciarMusica()
+    end
+    if estado == "terminada" and estadoPrevio == "jugando" then
+        detenerMusica()
+    end
     if jugadoresPrevios >= 0 and #lista > jugadoresPrevios and estado == "esperando" then
         aviso = aviso .. " Se unio " .. lista[#lista] .. "."
     end
     jugadoresPrevios = #lista
-    if estado == "jugando" and turno == nombre and turnoPrevio ~= nombre then
-        aviso = aviso .. " Es tu turno. Pulsa girar ruleta y atacar."
+    estadoPrevio = estado
+
+    local clave = estado .. fase .. atacante .. ne
+    if estado == "jugando" and clave ~= claveFase then
+        if fase == "ataque" and atacante == nombre then
+            aviso = aviso .. " Te toca atacar. Elige hacia donde golpear."
+        elseif fase == "ataque" then
+            aviso = aviso .. " Ataca " .. atacante .. ". Preparate para cubrirte."
+        elseif fase == "defensa" and atacante ~= nombre then
+            aviso = aviso .. " Te atacan! Elige hacia donde cubrirte. Tienes " .. s.optInt("restDef") .. " segundos."
+        elseif fase == "defensa" then
+            aviso = aviso .. " Golpe lanzado. Esperando la defensa de " .. rival .. "."
+        end
     end
-    turnoPrevio = turno
+    claveFase = clave
     if aviso ~= "" then
         hablar(aviso)
     end
 
-    if estado == "esperando" and soyAnfitrion and #lista == 2 then
+    if estado == "jugando" then
+        intervalo = 2000
+    else
+        intervalo = 3500
+    end
+
+    local esperando = (estado == "esperando")
+    for _, b in ipairs(vSala.colorBotones) do
+        b.setVisibility(esperando and View.VISIBLE or View.GONE)
+    end
+    if esperando and soyAnfitrion and #lista == 2 then
         vSala.iniciar.setVisibility(View.VISIBLE)
     else
         vSala.iniciar.setVisibility(View.GONE)
     end
-    if estado == "jugando" and turno == nombre then
-        vSala.atacar.setVisibility(View.VISIBLE)
-    else
-        vSala.atacar.setVisibility(View.GONE)
+    local puedoAtacar = (estado == "jugando" and fase == "ataque" and atacante == nombre)
+    local puedoDefender = (estado == "jugando" and fase == "defensa" and atacante ~= nombre)
+    for _, b in ipairs(vSala.botonesAtaque) do
+        b.setVisibility(puedoAtacar and View.VISIBLE or View.GONE)
+    end
+    for _, b in ipairs(vSala.botonesDefensa) do
+        b.setVisibility(puedoDefender and View.VISIBLE or View.GONE)
     end
 end
 
@@ -267,6 +526,7 @@ consultarSala = function()
     pedir("sala", "&codigo=" .. codigoSala, function(obj)
         if obj.optBoolean("sinsala") then
             hablar("La sala ya no existe.")
+            detenerMusica()
             mostrarMenu()
             return
         end
@@ -278,8 +538,8 @@ consultarSala = function()
     end)
 end
 
-local function accionSimple(accion)
-    pedir(accion, "&codigo=" .. codigoSala, function(obj)
+local function accionSala(accion, extra)
+    pedir(accion, "&codigo=" .. codigoSala .. (extra or ""), function(obj)
         if not obj.optBoolean("ok") then
             hablar(cad(obj, "mensaje"))
             return
@@ -303,10 +563,10 @@ local function programarReloj()
                     return
                 end
                 consultarSala()
-                handler.postDelayed(tarea, 2500)
+                handler.postDelayed(tarea, intervalo)
             end
         })
-        handler.postDelayed(tarea, 2500)
+        handler.postDelayed(tarea, intervalo)
     end)
 end
 
@@ -315,12 +575,28 @@ mostrarSala = function()
     texto("Sala " .. codigoSala, 22, true, 0xFF2196F3)
     vSala.estado = texto("Cargando la sala...", 16)
     vSala.eventos = texto("", 14, false, 0xFF444444)
-    vSala.iniciar = boton("Iniciar partida", "Iniciar la partida", 0xFF4CAF50, function()
-        accionSimple("iniciar")
+    vSala.colorBotones = {}
+    table.insert(vSala.colorBotones, boton("Elegir color rojo", "Elegir el color rojo", 0xFFC62828, function()
+        accionSala("color", "&c=rojo")
+    end))
+    table.insert(vSala.colorBotones, boton("Elegir color azul", "Elegir el color azul", 0xFF1565C0, function()
+        accionSala("color", "&c=azul")
+    end))
+    vSala.iniciar = boton("Iniciar pelea", "Iniciar la pelea", 0xFF4CAF50, function()
+        accionSala("iniciar")
     end)
-    vSala.atacar = boton("Girar ruleta y atacar", "Girar la ruleta y atacar a tu rival", 0xFFFF9800, function()
-        accionSimple("atacar")
-    end)
+    vSala.botonesAtaque = {}
+    for _, d in ipairs(DIRECCIONES) do
+        table.insert(vSala.botonesAtaque, boton("Golpear " .. d, "Golpear hacia " .. d, 0xFFFF9800, function()
+            accionSala("atacar", "&dir=" .. d)
+        end))
+    end
+    vSala.botonesDefensa = {}
+    for _, d in ipairs(DIRECCIONES) do
+        table.insert(vSala.botonesDefensa, boton("Cubrir " .. d, "Cubrirte hacia " .. d, 0xFF6A1B9A, function()
+            accionSala("defender", "&dir=" .. d)
+        end))
+    end
     boton("Actualizar", "Actualizar la sala", 0xFF2196F3, function()
         consultarSala()
     end)
@@ -331,166 +607,62 @@ mostrarSala = function()
     boton("Salir de la sala", "Salir de la sala y volver al menu", 0xFFD32F2F, function()
         pedir("salir", "&codigo=" .. codigoSala, function(obj)
             hablar("Saliste de la sala.")
+            detenerMusica()
             mostrarMenu()
         end)
     end)
     vSala.iniciar.setVisibility(View.GONE)
-    vSala.atacar.setVisibility(View.GONE)
+    for _, b in ipairs(vSala.colorBotones) do
+        b.setVisibility(View.GONE)
+    end
+    for _, b in ipairs(vSala.botonesAtaque) do
+        b.setVisibility(View.GONE)
+    end
+    for _, b in ipairs(vSala.botonesDefensa) do
+        b.setVisibility(View.GONE)
+    end
+    precargarEfectos()
     programarReloj()
     consultarSala()
 end
 
-mostrarUnirse = function()
-    limpiar()
-    texto("Unirse a una sala", 22, true, 0xFF2196F3)
-    texto("Escribe el codigo de 5 numeros que te paso el anfitrion.", 14)
-    local c = campo("Codigo de la sala", true)
-    boton("Unirme", "Unirme a la sala con ese codigo", 0xFF4CAF50, function()
-        local codigo = tostring(c.getText())
-        if #codigo == 0 then
-            hablar("Escribe el codigo primero.")
-            return
-        end
-        pedir("unirse", "&codigo=" .. enc(codigo), function(obj)
-            if obj.optBoolean("ok") then
-                entrarSala(cad(obj, "codigo"))
-            else
-                hablar(cad(obj, "mensaje"))
-            end
-        end)
-    end)
-    boton("Atras", "Volver al menu", 0xFF757575, function()
-        mostrarMenu()
-    end)
+-- ===== Tienda y equipamiento =====
+local function textoArticulo(tipo, a)
+    if tipo == "g" then
+        return a.n .. ". Dano " .. a.d .. " por golpe. Material: " .. a.m .. ". Precio: " .. a.p .. " monedas."
+    end
+    return a.n .. ". Reduce " .. a.r .. " por ciento del dano. Material: " .. a.m .. ". Precio: " .. a.p .. " monedas."
 end
 
-mostrarTop = function()
+local function detalleArticulo(tipo, id, esCompra)
     limpiar()
-    texto("Top 5 mejores luchadores", 22, true, 0xFF2196F3)
-    local cuerpo = texto("Cargando...", 16)
-    boton("Atras", "Volver al menu", 0xFF757575, function()
-        mostrarMenu()
-    end)
-    pedir("top", "", function(obj)
-        if not obj.optBoolean("ok") then
+    local cat = (tipo == "g") and perfil.catG or perfil.catT
+    local a = cat[id]
+    texto(esCompra and "Comprar" or "Equipar", 22, true, 0xFF2196F3)
+    texto(textoArticulo(tipo, a), 16)
+    if esCompra then
+        texto("Tienes " .. perfil.monedas .. " monedas. Quieres comprarlo?", 16)
+    else
+        texto("Quieres equiparlo?", 16)
+    end
+    boton("Si", esCompra and "Si, comprar" or "Si, equipar", 0xFF4CAF50, function()
+        pedir(esCompra and "comprar" or "equipar", "&tipo=" .. tipo .. "&id=" .. id, function(obj)
             hablar(cad(obj, "mensaje"))
-            return
-        end
-        local top = obj.getJSONArray("top")
-        local lineas = {}
-        for i = 0, top.length() - 1 do
-            local f = top.getJSONObject(i)
-            table.insert(lineas, "Top " .. f.optInt("pos") .. ": " .. cad(f, "nombre") ..
-                ", " .. f.optInt("victorias") .. " victorias.")
-        end
-        if #lineas == 0 then
-            cuerpo.setText("Todavia no hay luchadores.")
-        else
-            cuerpo.setText(table.concat(lineas, "\n"))
-        end
-    end)
-end
-
-mostrarMenu = function()
-    limpiar()
-    codigoSala = nil
-    texto("Boxeo. Hola, " .. nombre, 22, true, 0xFF2196F3)
-    boton("Crear sala privada", "Crear una sala privada con codigo", 0xFF4CAF50, function()
-        pedir("crear", "", function(obj)
             if obj.optBoolean("ok") then
-                local codigo = cad(obj, "codigo")
-                hablar("Sala lista. El codigo es " .. espaciar(codigo) .. ". Compartelo con tu amigo.")
-                entrarSala(codigo)
-            else
-                hablar(cad(obj, "mensaje"))
+                leerPerfil(obj)
             end
+            listaArticulos(tipo, esCompra)
         end)
     end)
-    boton("Unirse a una sala con codigo", "Unirse a una sala con codigo", 0xFF2196F3, function()
-        mostrarUnirse()
-    end)
-    boton("Top 5 mejores luchadores", "Ver los 5 mejores luchadores", 0xFFFF9800, function()
-        mostrarTop()
-    end)
-    boton("Ver reglas", "Ver las reglas del juego", 0xFF757575, function()
-        mostrarReglas(false)
-    end)
-    boton("Salir del juego", "Cerrar el juego", 0xFFD32F2F, function()
-        hablar("Saliendo del juego")
-        dlg.dismiss()
+    boton("No", "No, volver a la lista", 0xFFD32F2F, function()
+        listaArticulos(tipo, esCompra)
     end)
 end
 
-mostrarNombre = function()
+listaArticulos = function(tipo, esTienda)
     limpiar()
-    texto("Elige tu nombre de usuario", 22, true, 0xFF2196F3)
-    texto("Debe tener entre 3 y 20 caracteres. No se permiten nombres groseros ni sexuales.", 14)
-    local c = campo("Escribe tu nombre de usuario", false)
-    boton("Confirmar nombre", "Confirmar mi nombre de usuario", 0xFF4CAF50, function()
-        local n = tostring(c.getText())
-        if #n < 3 then
-            hablar("Escribe un nombre de al menos 3 letras.")
-            return
-        end
-        pedir("registrar", "&nombre=" .. enc(n), function(obj)
-            if obj.optBoolean("ok") then
-                nombre = cad(obj, "nombre")
-                token = cad(obj, "token")
-                guardarUsuario()
-                hablar("Listo, " .. nombre .. ". Ya puedes jugar.")
-                mostrarMenu()
-            else
-                hablar(cad(obj, "mensaje"))
-            end
-        end)
-    end)
-end
-
-mostrarReglas = function(primeraVez)
-    limpiar()
-    texto("Reglas del juego de boxeo", 22, true, 0xFF2196F3)
-    texto(REGLAS, 15)
-    if primeraVez then
-        boton("Iniciar", "Iniciar y elegir mi nombre de usuario", 0xFF4CAF50, function()
-            mostrarNombre()
-        end)
-    else
-        boton("Atras", "Volver al menu", 0xFF757575, function()
-            mostrarMenu()
-        end)
-    end
-end
-
-local function abrir()
-    raiz = LinearLayout(service)
-    raiz.setOrientation(LinearLayout.VERTICAL)
-    raiz.setPadding(30, 30, 30, 30)
-    raiz.setBackgroundColor(0xFFFFFFFF)
-    local scroll = ScrollView(service)
-    scroll.addView(raiz)
-    dlg = LuaDialog(service)
-    dlg.setView(scroll)
-    dlg.setOnDismissListener(function()
-        activo = false
-    end)
-    dlg.show()
-    hablar("Bienvenido al juego de boxeo")
-    if nombre == "" then
-        mostrarReglas(true)
-    else
-        pedir("misala", "", function(obj)
-            local codigo = cad(obj, "codigo")
-            if obj.optBoolean("ok") and codigo ~= "" then
-                hablar("Volviendo a tu sala.")
-                entrarSala(codigo)
-            else
-                if not obj.optBoolean("ok") then
-                    hablar(cad(obj, "mensaje"))
-                end
-                mostrarMenu()
-            end
-        end)
-    end
-end
-
-abrir()
+    local titulo = esTienda and "Tienda de " or "Equipamiento de "
+    titulo = titulo .. ((tipo == "g") and "guantes de boxeo" or "traje de defensa")
+    texto(titulo, 22, true, 0xFF2196F3)
+    texto("Tus monedas del luchador: " .. perfil.monedas, 16)
+    local
