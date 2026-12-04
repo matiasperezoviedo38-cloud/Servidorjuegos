@@ -1,329 +1,37 @@
-const crypto = require("crypto");
-
-const SAL = process.env.SAL || "cambia-esta-sal-por-algo-largo-y-secreto";
-const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL;
-const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-
-const VIDA_ROUND = 30;
-const ROUNDS_PARA_GANAR = 2;
-const DURACION_PARTIDA_MS = 10 * 60 * 1000;
-const TURNO_MAX_MS = 120 * 1000;
-const DEFENSA_MS = 10 * 1000;
-const PROB_FALLO = 10;
-const PROB_CRITICO = 10;
-const MONEDAS_VICTORIA = 3;
-const DIRECCIONES = ["arriba", "centro", "derecha", "izquierda", "abajo"];
-const FRASE_DIR = {
-  arriba: "hacia arriba",
-  centro: "al centro",
-  derecha: "a la derecha",
-  izquierda: "a la izquierda",
-  abajo: "hacia abajo",
-};
-const COLORES = ["rojo", "azul"];
-
-const GUANTES = [
-  { n: "Guantes de cuero basicos", d: 4, p: 0, m: "cuero gastado" },
-  { n: "Guantes de medias", d: 4, p: 20, m: "medias viejas rellenas de trapos" },
-  { n: "Guantes de bolsas", d: 4, p: 40, m: "bolsas de plastico" },
-  { n: "Guantes de lona", d: 5, p: 80, m: "lona resistente" },
-  { n: "Guantes de cuero reforzado", d: 5, p: 150, m: "cuero con costuras dobles" },
-  { n: "Guantes de rayos", d: 5, p: 250, m: "cuero con detalles electricos" },
-  { n: "Guantes de fuego", d: 6, p: 400, m: "cuero ignifugo rojo" },
-  { n: "Guantes de hielo", d: 6, p: 600, m: "cuero endurecido con cristales de hielo" },
-  { n: "Guantes de trueno", d: 6, p: 900, m: "cuero con nucleo de acero" },
-  { n: "Guantes de diamante", d: 7, p: 1300, m: "cuero con polvo de diamante" },
-  { n: "Guantes de campeon", d: 7, p: 1800, m: "cuero de campeon con cinta dorada" },
-  { n: "Guantes legendarios", d: 7, p: 2500, m: "material legendario de los antiguos campeones" },
-];
-const TRAJES = [
-  { n: "Camiseta basica", r: 0, p: 0, m: "algodon" },
-  { n: "Sudadera", r: 2, p: 30, m: "algodon grueso" },
-  { n: "Peto de cuero", r: 4, p: 60, m: "cuero" },
-  { n: "Peto reforzado", r: 6, p: 120, m: "cuero con placas" },
-  { n: "Casco y peto", r: 8, p: 250, m: "cuero y espuma de alta densidad" },
-  { n: "Armadura ligera", r: 10, p: 500, m: "fibras sinteticas" },
-  { n: "Armadura de campeon", r: 12, p: 1000, m: "placas livianas de campeon" },
-  { n: "Traje legendario", r: 15, p: 2000, m: "material legendario" },
-];
-
-const PROHIBIDAS = [
-  "verga", "puta", "puto", "mierda", "culo", "pene", "vagina", "sexo",
-  "sexy", "porno", "porn", "xxx", "tetas", "nalgas", "pija", "follar",
-  "pendejo", "gonorrea", "marico", "maricon", "cabron", "guevo", "cosita",
-];
-
-async function redis(comando) {
-  if (!REDIS_URL || !REDIS_TOKEN) {
-    throw new Error("Faltan las variables de la base de datos");
-  }
-  const r = await fetch(REDIS_URL, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + REDIS_TOKEN,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(comando),
-  });
-  const datos = await r.json();
-  if (datos.error) throw new Error(datos.error);
-  return datos.result;
-}
-
-async function leer(clave) {
-  const v = await redis(["GET", clave]);
-  return v ? JSON.parse(v) : null;
-}
-
-async function guardar(clave, objeto, segundos) {
-  await redis(["SET", clave, JSON.stringify(objeto), "EX", String(segundos)]);
-}
-
-async function marcarEnSala(llave, codigo) {
-  await redis(["SET", "en:" + llave, String(codigo), "EX", "3600"]);
-}
-
-function limpiar(texto) {
-  return String(texto || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
-function llaveNombre(nombre) {
-  return limpiar(nombre).replace(/[^a-z0-9]/g, "");
-}
-
-function validarNombre(entrada) {
-  const nombre = String(entrada || "").trim().replace(/\s+/g, " ");
-  if (nombre.length < 3 || nombre.length > 20) {
-    return { error: "El nombre debe tener entre 3 y 20 letras." };
-  }
-  if (!/^[\p{L}\p{N} _.-]+$/u.test(nombre)) {
-    return { error: "El nombre solo puede tener letras, numeros y espacios." };
-  }
-  const disfrazado = limpiar(nombre)
-    .replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "e")
-    .replace(/4/g, "a").replace(/5/g, "s").replace(/7/g, "t")
-    .replace(/@/g, "a").replace(/\$/g, "s")
-    .replace(/[^a-z]/g, "");
-  for (const mala of PROHIBIDAS) {
-    if (disfrazado.includes(mala)) {
-      return { error: "Ese nombre no esta permitido. Elige otro." };
-    }
-  }
-  return { nombre: nombre, llave: llaveNombre(nombre) };
-}
-
-function hashToken(token) {
-  return crypto.createHash("sha256").update(token + SAL).digest("hex");
-}
-
-// Memoria de esta instancia del servidor, para gastar menos comandos en la base de datos.
-const cacheAuth = new Map();
-let cachePausa = { valor: false, vence: 0 };
-
-async function estaPausado() {
-  if (Date.now() < cachePausa.vence) return cachePausa.valor;
-  const v = (await redis(["GET", "config:pausa"])) === "1";
-  cachePausa = { valor: v, vence: Date.now() + 5000 };
-  return v;
-}
-
-async function autenticar(q) {
-  const llave = llaveNombre(q.usuario);
-  if (!llave || !q.token) return null;
-  const h = hashToken(String(q.token));
-  const c = cacheAuth.get(llave);
-  if (c && c.vence > Date.now()) {
-    return c.hash === h ? { nombre: c.nombre, llave: llave } : null;
-  }
-  const u = await leer("u:" + llave);
-  if (!u) return null;
-  cacheAuth.set(llave, { hash: u.hash, nombre: u.nombre, vence: Date.now() + 60000 });
-  if (u.hash !== h) return null;
-  return { nombre: u.nombre, llave: llave };
-}
-
-function completarUsuario(u) {
-  if (typeof u.monedas !== "number") u.monedas = 0;
-  if (!Array.isArray(u.guantes)) u.guantes = [0];
-  if (!Array.isArray(u.trajes)) u.trajes = [0];
-  if (typeof u.eqG !== "number") u.eqG = 0;
-  if (typeof u.eqT !== "number") u.eqT = 0;
-  return u;
-}
-
-async function leerUsuario(llave) {
-  const u = await leer("u:" + llave);
-  return u ? completarUsuario(u) : null;
-}
-
-async function guardarUsuario(llave, u) {
-  await redis(["SET", "u:" + llave, JSON.stringify(u)]);
-}
-
-function vistaPerfil(u) {
-  return {
-    monedas: u.monedas,
-    guantes: u.guantes,
-    trajes: u.trajes,
-    eqG: u.eqG,
-    eqT: u.eqT,
-    catG: GUANTES.map((g, i) => ({ id: i, n: g.n, d: g.d, p: g.p, m: g.m })),
-    catT: TRAJES.map((t, i) => ({ id: i, n: t.n, r: t.r, p: t.p, m: t.m })),
-  };
-}
-
-function otro(sala, nombre) {
-  return sala.jugadores.find((j) => j !== nombre);
-}
-
-function evento(sala, texto, sonido) {
-  sala.ne += 1;
-  sala.eventos.push({ id: sala.ne, t: texto, s: sonido || "" });
-  if (sala.eventos.length > 12) sala.eventos.shift();
-}
-
-async function terminar(sala, ganador, motivo) {
-  sala.estado = "terminada";
-  sala.fase = null;
-  sala.atq = null;
-  sala.ganador = ganador;
-  sala.motivo = motivo;
-  if (ganador === "empate") {
-    evento(sala, "La partida termino en empate. " + motivo, "campana");
-  } else {
-    evento(sala, "Gano " + ganador + ". " + motivo, "campana");
-    await redis(["ZINCRBY", "ranking", "1", ganador]);
-    const llaveG = llaveNombre(ganador);
-    const u = await leerUsuario(llaveG);
-    if (u) {
-      u.monedas += MONEDAS_VICTORIA;
-      await guardarUsuario(llaveG, u);
-      sala.premio = MONEDAS_VICTORIA;
-    }
-  }
-  for (const j of sala.jugadores) {
-    await redis(["DEL", "en:" + llaveNombre(j)]);
-  }
-}
-
-function empezarRound(sala, atacante) {
-  sala.fase = "ataque";
-  sala.atq = null;
-  sala.atacante = atacante;
-  sala.ultimoMov = Date.now();
-}
-
-async function resolver(sala, defensa) {
-  const a = sala.atacante;
-  const d = otro(sala, a);
-  const dir = sala.atq.dir;
-  const eqA = sala.equipo[a];
-  const eqD = sala.equipo[d];
-  const bloqueo = defensa === dir;
-  let texto = a + " lanza un golpe " + FRASE_DIR[dir] + ". ";
-  let sonido = "golpe";
-  let dano = 0;
-  if (crypto.randomInt(100) < PROB_FALLO) {
-    texto += d + " esquiva y el golpe no conecta.";
-    sonido = "falla";
-  } else {
-    let x = eqA.d;
-    const critico = crypto.randomInt(100) < PROB_CRITICO;
-    if (critico) x = x * 1.5;
-    if (bloqueo) x = x * 0.5;
-    x = x * (1 - eqD.r / 100);
-    dano = Math.max(1, Math.round(x));
-    sala.vida[d] = Math.max(0, sala.vida[d] - dano);
-    if (bloqueo) {
-      texto += d + " cubre bien " + FRASE_DIR[dir] + " y amortigua el golpe. ";
-      sonido = "bloqueo";
-    } else if (defensa) {
-      texto += d + " cubre " + FRASE_DIR[defensa] + " y no alcanza. ";
-    } else {
-      texto += d + " no alcanza a cubrirse. ";
-    }
-    if (critico) {
-      texto += "Golpe critico. ";
-      sonido = "critico";
-    }
-    texto += "Pierde " + dano + " de vida y le quedan " + sala.vida[d] + ".";
-  }
-  sala.ultimoMov = Date.now();
-  evento(sala, texto, sonido);
-  if (sala.vida[d] === 0) {
-    sala.rondas[a] += 1;
-    evento(sala, a + " gana el round " + sala.ronda + ".", "campana");
-    if (sala.rondas[a] >= ROUNDS_PARA_GANAR) {
-      await terminar(sala, a, "Gano " + sala.rondas[a] + " rounds.");
-      return;
-    }
-    sala.ronda += 1;
-    for (const j of sala.jugadores) sala.vida[j] = VIDA_ROUND;
-    evento(sala, "Round " + sala.ronda + ". Pelea! Ataca " + d + ".", "campana");
-    empezarRound(sala, d);
-  } else {
-    empezarRound(sala, d);
-  }
-}
-
-async function revisarTiempos(sala) {
-  if (sala.estado !== "jugando") return false;
-  const ahora = Date.now();
-  const [a, b] = sala.jugadores;
-  if (ahora - sala.inicio > DURACION_PARTIDA_MS) {
-    const ra = sala.rondas[a], rb = sala.rondas[b];
-    const va = sala.vida[a], vb = sala.vida[b];
-    let g = "empate";
-    if (ra !== rb) g = ra > rb ? a : b;
-    else if (va !== vb) g = va > vb ? a : b;
-    await terminar(sala, g, "Se acabo el tiempo.");
-    return true;
-  }
-  if (sala.fase === "defensa" && ahora > sala.atq.limite) {
-    await resolver(sala, null);
-    return true;
-  }
-  if (sala.fase === "ataque" && ahora - sala.ultimoMov > TURNO_MAX_MS) {
-    await terminar(sala, otro(sala, sala.atacante), sala.atacante + " tardo demasiado en atacar.");
-    return true;
-  }
-  return false;
-}
-
-function vista(sala) {
-  const restante = sala.estado === "jugando"
-    ? Math.max(0, Math.floor((DURACION_PARTIDA_MS - (Date.now() - sala.inicio)) / 1000))
-    : 0;
-  const restDef = sala.fase === "defensa"
-    ? Math.max(0, Math.ceil((sala.atq.limite - Date.now()) / 1000))
-    : 0;
-  return {
-    codigo: sala.codigo,
-    anfitrion: sala.anfitrion,
-    jugadores: sala.jugadores,
-    colores: sala.colores,
-    estado: sala.estado,
-    fase: sala.fase,
-    atacante: sala.atacante,
-    ronda: sala.ronda,
-    vida: sala.vida,
-    rondas: sala.rondas,
-    ganador: sala.ganador,
-    motivo: sala.motivo,
-    premio: sala.premio || 0,
-    restante: restante,
-    restDef: restDef,
-    ne: sala.ne,
-    eventos: sala.eventos,
-  };
-}
-
-async function guardarSala(sala) {
-  await guardar("s:" + sala.codigo, sala, sala.estado === "terminada" ? 600 : 3600);
-}
+const {
+  crypto,
+  VIDA_ROUND,
+  DEFENSA_MS,
+  DIRECCIONES,
+  COLORES,
+  GUANTES,
+  TRAJES,
+  redis,
+  leer,
+  marcarEnSala,
+  llaveNombre,
+  validarNombre,
+  hashToken,
+  estaPausado,
+  autenticar,
+  completarUsuario,
+  leerUsuario,
+  guardarUsuario,
+  vistaPerfil,
+  buscarUsuario,
+  leerNotis,
+  empujarNoti,
+  quitarNoti,
+  crearSalaLibre,
+  otro,
+  evento,
+  terminar,
+  empezarRound,
+  resolver,
+  revisarTiempos,
+  vista,
+  guardarSala,
+} = require("../lib/base.js");
 
 module.exports = async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -413,6 +121,92 @@ module.exports = async (req, res) => {
       return responder({ ok: true, mensaje: mensaje, perfil: vistaPerfil(u) });
     }
 
+    if (q.accion === "notis") {
+      const lista = await leerNotis(yo.llave);
+      return responder({
+        ok: true,
+        notis: lista.map((n) => ({ id: n.id, tipo: n.tipo, de: n.de, texto: n.texto || "", codigo: n.codigo || "" })),
+      });
+    }
+
+    if (q.accion === "amigos") {
+      const lista = await redis(["SMEMBERS", "am:" + yo.llave]);
+      return responder({ ok: true, amigos: (lista || []).sort() });
+    }
+
+    if (q.accion === "solicitar" || q.accion === "reto") {
+      const objetivo = await buscarUsuario(q.a);
+      if (!objetivo) return fallo("Ese usuario no existe.");
+      if (objetivo.llave === yo.llave) return fallo("No puedes hacerlo contigo mismo.");
+      if (q.accion === "solicitar") {
+        if (await redis(["SISMEMBER", "am:" + yo.llave, objetivo.nombre])) {
+          return fallo("Ya eres amigo de " + objetivo.nombre + ".");
+        }
+        await empujarNoti(objetivo.llave, { tipo: "amistad", de: yo.nombre });
+        return responder({ ok: true, mensaje: "Solicitud de amistad enviada a " + objetivo.nombre + "." });
+      }
+      if (await redis(["GET", "en:" + yo.llave])) {
+        return fallo("Ya estas en una sala. Sal de ella antes de retar a alguien.");
+      }
+      await empujarNoti(objetivo.llave, { tipo: "reto", de: yo.nombre });
+      return responder({
+        ok: true,
+        mensaje: "Reto enviado a " + objetivo.nombre + ". Si lo acepta, entraras a una sala con esa persona.",
+      });
+    }
+
+    if (q.accion === "responder") {
+      const id = String(q.id || "");
+      const acepta = q.acepta === "1";
+      const lista = await leerNotis(yo.llave);
+      const noti = lista.find((n) => n.id === id);
+      if (!noti) return fallo("Ese aviso ya no existe.");
+      if (noti.tipo === "amistad") {
+        await quitarNoti(yo.llave, id);
+        if (!acepta) return responder({ ok: true, mensaje: "Rechazaste la solicitud de " + noti.de + "." });
+        const otroU = await buscarUsuario(noti.de);
+        if (otroU) {
+          await redis(["SADD", "am:" + yo.llave, otroU.nombre]);
+          await redis(["SADD", "am:" + otroU.llave, yo.nombre]);
+          await empujarNoti(otroU.llave, {
+            tipo: "info", de: yo.nombre, texto: yo.nombre + " acepto tu solicitud de amistad.",
+          });
+        }
+        return responder({ ok: true, mensaje: "Ahora eres amigo de " + noti.de + "." });
+      }
+      if (noti.tipo === "reto") {
+        const retador = await buscarUsuario(noti.de);
+        if (!acepta || !retador) {
+          await quitarNoti(yo.llave, id);
+          if (retador) {
+            await empujarNoti(retador.llave, {
+              tipo: "info", de: yo.nombre, texto: yo.nombre + " rechazo tu reto.",
+            });
+          }
+          return responder({ ok: true, mensaje: "Rechazaste el reto de " + noti.de + "." });
+        }
+        if (await redis(["GET", "en:" + yo.llave])) {
+          return fallo("Ya estas en una sala. Sal de ella para aceptar el reto.");
+        }
+        if (await redis(["GET", "en:" + retador.llave])) {
+          await quitarNoti(yo.llave, id);
+          return fallo("El retador ya esta en otra sala. El reto se cancelo.");
+        }
+        const codigo = await crearSalaLibre(retador.nombre, [retador.nombre, yo.nombre]);
+        if (!codigo) return fallo("No pude crear la sala. Intenta otra vez.");
+        await marcarEnSala(yo.llave, codigo);
+        await marcarEnSala(retador.llave, codigo);
+        await quitarNoti(yo.llave, id);
+        await empujarNoti(retador.llave, {
+          tipo: "retoaceptado", de: yo.nombre, codigo: codigo,
+          texto: yo.nombre + " acepto tu reto.",
+        });
+        return responder({ ok: true, codigo: codigo, mensaje: "Reto aceptado. Entrando a la sala." });
+      }
+      await quitarNoti(yo.llave, id);
+      return responder({ ok: true });
+    }
+
     if (q.accion === "misala") {
       const cod = await redis(["GET", "en:" + yo.llave]);
       return responder({ ok: true, codigo: cod || null });
@@ -421,21 +215,10 @@ module.exports = async (req, res) => {
     if (q.accion === "crear") {
       const previa = await redis(["GET", "en:" + yo.llave]);
       if (previa) return responder({ ok: true, codigo: previa, reanudar: true });
-      for (let i = 0; i < 8; i++) {
-        const codigo = String(10000 + crypto.randomInt(90000));
-        const sala = {
-          codigo: codigo, anfitrion: yo.nombre, jugadores: [yo.nombre],
-          colores: {}, equipo: {}, estado: "esperando", fase: null, atacante: null, atq: null,
-          ronda: 1, vida: {}, rondas: {}, ganador: null, motivo: "", premio: 0,
-          inicio: 0, ultimoMov: 0, ne: 0, eventos: [],
-        };
-        const r = await redis(["SET", "s:" + codigo, JSON.stringify(sala), "EX", "3600", "NX"]);
-        if (r === "OK") {
-          await marcarEnSala(yo.llave, codigo);
-          return responder({ ok: true, codigo: codigo });
-        }
-      }
-      return fallo("No pude crear la sala. Intenta otra vez.");
+      const codigo = await crearSalaLibre(yo.nombre, [yo.nombre]);
+      if (!codigo) return fallo("No pude crear la sala. Intenta otra vez.");
+      await marcarEnSala(yo.llave, codigo);
+      return responder({ ok: true, codigo: codigo });
     }
 
     const codigo = String(q.codigo || "").trim();
@@ -444,6 +227,7 @@ module.exports = async (req, res) => {
     if (q.accion === "unirse") {
       if (!sala) return fallo("Esa sala no existe. Revisa el codigo.");
       if (sala.jugadores.includes(yo.nombre)) return responder({ ok: true, codigo: codigo });
+      if ((sala.expulsados || []).includes(yo.nombre)) return fallo("El anfitrion te expulso de esa sala.");
       const previa = await redis(["GET", "en:" + yo.llave]);
       if (previa) return fallo("Ya estas en otra sala. Sal de ella primero.");
       if (sala.estado !== "esperando") return fallo("Esa partida ya empezo.");
@@ -455,7 +239,12 @@ module.exports = async (req, res) => {
     }
 
     if (!sala) return responder({ ok: false, sinsala: true, mensaje: "La sala ya no existe." });
-    if (!sala.jugadores.includes(yo.nombre)) return fallo("No estas en esa sala.");
+    if (!sala.jugadores.includes(yo.nombre)) {
+      if ((sala.expulsados || []).includes(yo.nombre)) {
+        return responder({ ok: false, expulsado: true, mensaje: "El anfitrion te expulso de la sala." });
+      }
+      return fallo("No estas en esa sala.");
+    }
 
     if (q.accion === "sala") {
       if (await revisarTiempos(sala)) await guardarSala(sala);
@@ -472,6 +261,19 @@ module.exports = async (req, res) => {
       }
       sala.colores[yo.nombre] = c;
       await guardarSala(sala);
+      return responder({ ok: true, sala: vista(sala) });
+    }
+
+    if (q.accion === "expulsar") {
+      if (sala.anfitrion !== yo.nombre) return fallo("Solo el anfitrion puede expulsar.");
+      if (sala.estado !== "esperando") return fallo("Solo puedes expulsar antes de empezar la pelea.");
+      const objetivo = sala.jugadores.find((j) => llaveNombre(j) === llaveNombre(q.a));
+      if (!objetivo || objetivo === yo.nombre) return fallo("Ese jugador no esta en la sala.");
+      sala.jugadores = sala.jugadores.filter((j) => j !== objetivo);
+      delete sala.colores[objetivo];
+      sala.expulsados = (sala.expulsados || []).concat(objetivo);
+      await guardarSala(sala);
+      await redis(["DEL", "en:" + llaveNombre(objetivo)]);
       return responder({ ok: true, sala: vista(sala) });
     }
 
