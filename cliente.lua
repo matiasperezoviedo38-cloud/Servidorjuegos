@@ -1,9 +1,9 @@
--- VERSION: 4
--- NOTAS: Pantalla de pelea limpia, sin botones que se pulsan sin querer; para abandonar pide confirmacion. Jugadores de la sala uno por uno: el anfitrion puede expulsar. Top 5 uno por uno. Solicitudes de amistad y retos con avisos para aceptar o rechazar. Nueva seccion Amigos.
+-- VERSION: 5
+-- NOTAS: Nuevo: pelear contra bots (facil, normal y dificil, 5 partidas al dia). Nuevo: chat mundial y chat dentro de la sala. Mensajes con el nombre en un boton y el texto en otro.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "v4_social.lua", "v4_sala.lua", "v4_menu.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v4_sala.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
