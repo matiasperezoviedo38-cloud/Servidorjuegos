@@ -1,9 +1,9 @@
--- VERSION: 5
--- NOTAS: Nuevo: pelear contra bots (facil, normal y dificil, 5 partidas al dia). Nuevo: chat mundial y chat dentro de la sala. Mensajes con el nombre en un boton y el texto en otro.
+-- VERSION: 6
+-- NOTAS: Nuevo: salas publicas (hasta 5, sin codigo). Unete a una sala que espera o observa en vivo las peleas en juego (hasta 10 observadores por sala; ves cuantos hay antes de entrar).
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v4_sala.lua", "v4_menu.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v4_sala.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
