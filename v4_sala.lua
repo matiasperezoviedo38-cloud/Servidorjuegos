@@ -1,5 +1,6 @@
 -- ===== Sala y combate =====
 local accionSala
+local refrescarChatSala
 
 local function colorDe(colores, jugador)
     local c = cad(colores, jugador)
@@ -57,6 +58,7 @@ local function dibujarSala(s)
     local esperando = (estado == "esperando")
     local enPelea = (estado == "jugando")
     local fin = (estado == "terminada")
+    local esBot = (cad(s, "bot") ~= "")
     local rival = ""
     for _, j in ipairs(lista) do
         if j ~= nombre then
@@ -164,7 +166,8 @@ local function dibujarSala(s)
     ultimoEvento = ne
 
     local aviso = ""
-    local esIntro = (estadoPrevio == "esperando" and estado == "jugando")
+    local esIntro = (estadoPrevio == "esperando" and estado == "jugando") or
+        (esBot and estadoPrevio == "" and estado == "jugando" and ne <= 1)
     if esIntro then
         aviso = introCombate(lista, colores) .. "Round 1. Pelea! "
         iniciarMusica()
@@ -213,6 +216,10 @@ local function dibujarSala(s)
         intervalo = 3500
     end
 
+    vSala.hayChat = (not enPelea) and (not esBot)
+    mostrarSi(vSala.chatTitulo, vSala.hayChat)
+    mostrarSi(vSala.bEscribir, vSala.hayChat)
+    mostrarSi(vSala.chat, vSala.hayChat)
     mostrarSi(vSala.listaJug, esperando)
     mostrarSi(vSala.eventos, not esperando)
     mostrarLista(vSala.colorBotones, esperando)
@@ -224,6 +231,27 @@ local function dibujarSala(s)
     mostrarSi(vSala.salir, esperando)
     mostrarSi(vSala.abandonar, enPelea)
     mostrarSi(vSala.volver, fin)
+end
+
+local function pintarChatSala(arr)
+    local f = firmaChat(arr)
+    if not vSala.chat or f == vSala.firmaChat then
+        return
+    end
+    vSala.firmaChat = f
+    nuevosMensajes(arr, vSala.estChat)
+    pintarChat(vSala.chat, arr, 6, {amistad = true})
+end
+
+refrescarChatSala = function()
+    if not codigoSala or not vSala.chat then
+        return
+    end
+    pedir("chatsala", "&codigo=" .. codigoSala, function(obj)
+        if obj.optBoolean("ok") and vSala.chat then
+            pintarChatSala(obj.getJSONArray("mensajes"))
+        end
+    end)
 end
 
 consultarSala = function()
@@ -248,6 +276,9 @@ consultarSala = function()
             return
         end
         dibujarSala(obj.getJSONObject("sala"))
+        if vSala.hayChat then
+            refrescarChatSala()
+        end
     end)
 end
 
@@ -279,6 +310,9 @@ local function programarReloj()
                 if codigoSala and vSala.estado then
                     consultarSala()
                     espera = intervalo
+                elseif vMundo.activo then
+                    refrescarMundo()
+                    espera = 4000
                 else
                     consultarNotis()
                 end
@@ -315,6 +349,24 @@ mostrarSala = function()
     vSala.iniciar = boton("Iniciar pelea", "Iniciar la pelea", 0xFF4CAF50, function()
         accionSala("iniciar")
     end)
+    vSala.estChat = {}
+    vSala.chatTitulo = texto("Chat de la sala", 18, true, 0xFF2196F3)
+    vSala.bEscribir = boton("Escribir en el chat de la sala", "Escribir un mensaje en el chat de la sala", 0xFF4CAF50, function()
+        ventanaTexto("Mensaje para la sala", "Escribe tu mensaje", false, function(v)
+            pedir("enviarsala", "&codigo=" .. codigoSala .. "&texto=" .. enc(v), function(obj)
+                if obj.optBoolean("ok") then
+                    hablar("Mensaje enviado.")
+                    pintarChatSala(obj.getJSONArray("mensajes"))
+                else
+                    hablar(cad(obj, "mensaje"))
+                end
+            end)
+        end)
+    end)
+    local cc = LinearLayout(service)
+    cc.setOrientation(LinearLayout.VERTICAL)
+    raiz.addView(cc)
+    vSala.chat = cc
     vSala.botonesAtaque = {}
     for _, d in ipairs(DIRECCIONES) do
         table.insert(vSala.botonesAtaque, boton("Golpear " .. d, "Golpear hacia " .. d, 0xFFFF9800, function()
@@ -358,6 +410,9 @@ mostrarSala = function()
             mostrarMenu()
         end)
     end)
+    mostrarSi(vSala.chatTitulo, false)
+    mostrarSi(vSala.bEscribir, false)
+    mostrarSi(vSala.chat, false)
     mostrarSi(vSala.iniciar, false)
     mostrarLista(vSala.colorBotones, false)
     mostrarLista(vSala.botonesAtaque, false)
