@@ -1,9 +1,9 @@
--- VERSION: 3
--- NOTAS: Combate nuevo con guantes y trajes. Eliges hacia donde golpear y hacia donde cubrirte. Tienda, equipamiento y monedas. Eleccion de color rojo o azul. Voz de narrador, sonidos y musica de ambiente. Teclado arreglado. El juego ahora se descarga en tres partes.
+-- VERSION: 4
+-- NOTAS: Pantalla de pelea limpia, sin botones que se pulsan sin querer; para abandonar pide confirmacion. Jugadores de la sala uno por uno: el anfitrion puede expulsar. Top 5 uno por uno. Solicitudes de amistad y retos con avisos para aceptar o rechazar. Nueva seccion Amigos.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "parte2.lua", "parte3.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v4_sala.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
@@ -21,7 +21,7 @@ end
 local function usarGuardado(motivo)
     local g = {}
     for i = 1, #NOMBRES do
-        g[i] = tostring(prefs.getString("p" .. i, ""))
+        g[i] = tostring(prefs.getString("q" .. i, ""))
         if g[i] == "" then
             service.asyncSpeak("No se pudo cargar el juego. " .. motivo)
             return
@@ -38,7 +38,7 @@ local function bajar(i)
         if ok then
             local ed = prefs.edit()
             for k = 1, #NOMBRES do
-                ed.putString("p" .. k, bajadas[k])
+                ed.putString("q" .. k, bajadas[k])
             end
             ed.commit()
         else
