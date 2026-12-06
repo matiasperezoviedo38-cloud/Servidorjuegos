@@ -166,9 +166,16 @@ mostrarUnirse = function()
     end)
 end
 
+local function tiempoLargo(seg)
+    local d = math.floor(seg / 86400)
+    local h = math.floor((seg % 86400) / 3600)
+    local m = math.floor((seg % 3600) / 60)
+    return d .. " dias, " .. h .. " horas y " .. m .. " minutos"
+end
+
 mostrarTop = function()
     limpiar()
-    texto("Top 5 mejores luchadores", 22, true, 0xFF2196F3)
+    texto("Top 5 de la semana", 22, true, 0xFF2196F3)
     texto("Toca un luchador, o manten presionado, para enviarle una solicitud de amistad o retarlo.", 14)
     local resumen = texto("Cargando...", 16)
     local cont = LinearLayout(service)
@@ -177,22 +184,64 @@ mostrarTop = function()
     boton("Atras", "Volver al menu", 0xFF757575, function()
         mostrarMenu()
     end)
-    pedir("top", "", function(obj)
+    pedir("topsemana", "", function(obj)
         if not obj.optBoolean("ok") then
             hablar(cad(obj, "mensaje"))
             return
         end
         local top = obj.getJSONArray("top")
+        local pr = obj.getJSONArray("premios")
+        local info = "Premios: primer lugar " .. pr.getInt(0) .. " monedas, segundo " .. pr.getInt(1) .. ", tercero " .. pr.getInt(2) .. ". La semana termina en " .. tiempoLargo(obj.optInt("faltan")) .. "."
         if top.length() == 0 then
-            resumen.setText("Todavia no hay luchadores.")
+            resumen.setText("Todavia nadie ha ganado esta semana. " .. info)
             return
         end
-        resumen.setText("Los mejores luchadores por victorias:")
+        resumen.setText(info)
         for i = 0, top.length() - 1 do
             local f = top.getJSONObject(i)
             local n = cad(f, "nombre")
-            local etiqueta = "Top " .. f.optInt("pos") .. ": " .. n .. ", " .. f.optInt("victorias") .. " victorias."
+            local etiqueta = "Puesto " .. f.optInt("pos") .. ": " .. n .. ", " .. f.optInt("victorias") .. " victorias."
             botonJugador(cont, etiqueta, 0xFFEF6C00, n, {amistad = true, reto = true})
+        end
+    end)
+end
+
+local function mostrarMisiones()
+    limpiar()
+    texto("Misiones diarias", 22, true, 0xFF2196F3)
+    texto("Se renuevan cada dia a las 12 de la noche, hora de Venezuela. Al completar una, las monedas llegan solas.", 14)
+    local cont = LinearLayout(service)
+    cont.setOrientation(LinearLayout.VERTICAL)
+    raiz.addView(cont)
+    boton("Atras", "Volver al menu", 0xFF757575, function()
+        mostrarMenu()
+    end)
+    pedir("misiones", "", function(obj)
+        if not obj.optBoolean("ok") then
+            hablar(cad(obj, "mensaje"))
+            return
+        end
+        local avisos = obj.getJSONArray("avisos")
+        local fuera = {}
+        for i = 0, avisos.length() - 1 do
+            table.insert(fuera, tostring(avisos.getString(i)))
+        end
+        local lista = obj.getJSONArray("misiones")
+        for i = 0, lista.length() - 1 do
+            local m = lista.getJSONObject(i)
+            local estado = m.optBoolean("cobrada") and "Completada" or (m.optInt("hecho") .. " de " .. m.optInt("meta"))
+            local b = Button(service)
+            local t = cad(m, "texto") .. ". " .. estado .. ". Premio: " .. m.optInt("premio") .. " monedas."
+            b.setText(t)
+            b.setContentDescription(t)
+            b.setTextSize(16)
+            b.setBackgroundColor(m.optBoolean("cobrada") and 0xFF2E7D32 or 0xFF455A64)
+            b.setTextColor(0xFFFFFFFF)
+            margen(b, 15)
+            cont.addView(b)
+        end
+        if #fuera > 0 then
+            hablar(table.concat(fuera, " "))
         end
     end)
 end
@@ -241,8 +290,11 @@ mostrarMenu = function()
     boton("Equipamiento", "Ver mi equipamiento", 0xFF00897B, function()
         mostrarEquipo()
     end)
-    boton("Top 5 mejores luchadores", "Ver los 5 mejores luchadores", 0xFFFF9800, function()
+    boton("Top 5 de la semana", "Ver los 5 mejores luchadores de la semana", 0xFFFF9800, function()
         mostrarTop()
+    end)
+    boton("Misiones diarias", "Ver las misiones del dia", 0xFF7B1FA2, function()
+        mostrarMisiones()
     end)
     local bMusica
     local function textoMusica()
