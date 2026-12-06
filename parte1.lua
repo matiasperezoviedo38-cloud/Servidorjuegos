@@ -89,13 +89,39 @@ end
 
 -- ===== Sonidos =====
 local reproductores = {}
+local PREFIJO_SON = "ElevenLabs_audio_elevenlabs-sound-effects-v3_"
+local SONIDOS = {
+    ambiente = {"Boxing arena cr_2026-12-05T23_50_29 (1).mp3", "Boxing arena cr_2026-12-05T23_50_29.mp3"},
+    campana = {"Boxing ring bel_2026-12-05T23_50_30.mp3"},
+    falla = {"Fast whoosh of _2026-12-05T23_41_43 (1).mp3", "Fast whoosh of _2026-12-05T23_41_43.mp3", "Fast whoosh of _2026-12-05T23_41_40.mp3"},
+    bloqueo = {"Boxing defense _2026-12-06T00_40_19.mp3"},
+    quejido = {"Male boxer grun_2026-12-06T01_12_24.mp3"},
+    golpe_basico = {"Basic boxing gl_2026-12-05T23_51_46.mp3"},
+    golpe_pesado = {"Heavy boxing gl_2026-12-06T01_12_25.mp3"},
+    golpe_rayos = {"Punch with elec_2026-12-05T23_51_47.mp3"},
+    golpe_fuego = {"Punch with fire_2026-12-05T23_51_48.mp3"},
+    golpe_elite = {"Legendary boxin_2026-12-06T00_25_27 (1).mp3", "Legendary boxin_2026-12-06T00_25_27.mp3"},
+    critico_basico = {"Powerful critic_2026-12-06T00_32_29.mp3"},
+    critico_pesado = {"Critical heavy _2026-12-06T01_12_27.mp3"},
+    critico_rayos = {"Critical lightn_2026-12-05T23_53_03.mp3"},
+    critico_fuego = {"Critical fire p_2026-12-05T23_53_04.mp3"},
+    critico_elite = {"Critical elite _2026-12-05T23_53_32.mp3"}
+}
+SONIDOS.golpe = SONIDOS.golpe_basico
+SONIDOS.critico = SONIDOS.critico_basico
+
+local function codificarNombre(n)
+    return (PREFIJO_SON .. n):gsub("[^%w%-%._~]", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end)
+end
 
 local function crearReproductor(archivo, volumen, bucle, empezar)
     local entrada = {listo = false, error = false, pendiente = empezar}
     local ok = pcall(function()
         local m = MediaPlayer()
         entrada.m = m
-        m.setDataSource(URL_SONIDOS .. archivo)
+        m.setDataSource(URL_SONIDOS .. codificarNombre(archivo))
         m.setVolume(volumen, volumen)
         m.setLooping(bucle)
         m.setOnPreparedListener(luajava.createProxy("android.media.MediaPlayer$OnPreparedListener", {
@@ -121,7 +147,7 @@ local function crearReproductor(archivo, volumen, bucle, empezar)
     return entrada
 end
 
-local function efecto(archivo)
+local function tocarArchivo(archivo)
     pcall(function()
         local e = reproductores[archivo]
         if not e then
@@ -133,22 +159,60 @@ local function efecto(archivo)
     end)
 end
 
+local function elegirArchivo(clave)
+    local lista = SONIDOS[clave]
+    if not lista or #lista == 0 then
+        return nil
+    end
+    return lista[math.random(1, #lista)]
+end
+
+-- clave: nombre del sonido, con o sin ".mp3" (golpe_rayos, critico_fuego, bloqueo, falla, campana...)
+local function efecto(clave)
+    clave = tostring(clave):gsub("%.mp3$", "")
+    local archivo = elegirArchivo(clave)
+    if archivo then
+        tocarArchivo(archivo)
+    end
+    -- Si el golpe no fue bloqueado, el rival se queja un instante despues.
+    if clave:find("^golpe") or clave:find("^critico") then
+        pcall(function()
+            local h = Handler(Looper.getMainLooper())
+            h.postDelayed(luajava.createProxy("java.lang.Runnable", {
+                run = function()
+                    local q = elegirArchivo("quejido")
+                    if q then
+                        tocarArchivo(q)
+                    end
+                end
+            }), 450)
+        end)
+    end
+end
+
 local function precargarEfectos()
-    for _, a in ipairs({"golpe.mp3", "bloqueo.mp3", "falla.mp3", "critico.mp3", "campana.mp3"}) do
-        if not reproductores[a] then
-            crearReproductor(a, 0.8, false, false)
+    for clave, lista in pairs(SONIDOS) do
+        if clave ~= "ambiente" and clave ~= "golpe" and clave ~= "critico" then
+            for _, a in ipairs(lista) do
+                if not reproductores[a] then
+                    crearReproductor(a, 0.8, false, false)
+                end
+            end
         end
     end
 end
+
+local archivoAmbiente = nil
 
 local function iniciarMusica()
     if not musicaActiva then
         return
     end
     pcall(function()
-        local e = reproductores["ambiente.mp3"]
+        archivoAmbiente = archivoAmbiente or elegirArchivo("ambiente")
+        local e = reproductores[archivoAmbiente]
         if not e then
-            crearReproductor("ambiente.mp3", 0.15, true, true)
+            crearReproductor(archivoAmbiente, 0.2, true, true)
         elseif e.listo and not e.error and not e.m.isPlaying() then
             e.m.start()
         end
@@ -157,7 +221,7 @@ end
 
 local function detenerMusica()
     pcall(function()
-        local e = reproductores["ambiente.mp3"]
+        local e = archivoAmbiente and reproductores[archivoAmbiente]
         if e then
             e.pendiente = false
             if e.listo and not e.error and e.m.isPlaying() then
