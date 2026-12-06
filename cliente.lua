@@ -1,5 +1,5 @@
--- VERSION: 6
--- NOTAS: Nuevo: salas publicas (hasta 5, sin codigo). Unete a una sala que espera o observa en vivo las peleas en juego (hasta 10 observadores por sala; ves cuantos hay antes de entrar).
+-- VERSION: 7
+-- NOTAS: Sonidos nuevos: ambiente de publico, campana, golpes distintos segun el guante, criticos, bloqueo, golpe al aire y quejido del rival.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
