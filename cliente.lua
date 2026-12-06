@@ -1,5 +1,5 @@
--- VERSION: 7
--- NOTAS: Sonidos nuevos: ambiente de publico, campana, golpes distintos segun el guante, criticos, bloqueo, golpe al aire y quejido del rival.
+-- VERSION: 8
+-- NOTAS: Top 5 de la semana con premios (100, 60 y 30 monedas) que se reinicia el domingo a las 11:59 pm hora de Venezuela. Misiones diarias con monedas. Solo cuentan 3 victorias al dia contra el mismo rival.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
