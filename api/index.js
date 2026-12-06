@@ -36,6 +36,7 @@ const {
   crearSalaBot,
 } = require("../lib/base.js");
 const { chatMundo, chatSala } = require("../lib/chat.js");
+const { admin, est } = require("../lib/admin.js");
 
 module.exports = async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -56,6 +57,10 @@ module.exports = async (req, res) => {
 
     if (!q.accion) {
       return responder({ ok: true, mensaje: "El servidor esta funcionando." });
+    }
+
+    if (String(q.accion).indexOf("adm_") === 0) {
+      return responder(await admin(q));
     }
 
     if (await estaPausado()) {
@@ -86,6 +91,7 @@ module.exports = async (req, res) => {
       const r = await redis(["SET", "u:" + v.llave, JSON.stringify(usuario), "NX"]);
       if (r !== "OK") return fallo("Ese nombre ya esta en uso. Elige otro.");
       await redis(["ZINCRBY", "ranking", "0", v.nombre]);
+      await est("nuevos");
       return responder({ ok: true, nombre: v.nombre, token: token });
     }
 
