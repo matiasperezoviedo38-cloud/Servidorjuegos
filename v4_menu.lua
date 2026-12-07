@@ -248,6 +248,7 @@ end
 
 mostrarMenu = function()
     limpiar()
+    iniciarMusicaMenu()
     codigoSala = nil
     vMundo.activo = false
     texto("Boxeo. Hola, " .. nombre, 22, true, 0xFF2196F3)
@@ -296,9 +297,27 @@ mostrarMenu = function()
     boton("Misiones diarias", "Ver las misiones del dia", 0xFF7B1FA2, function()
         mostrarMisiones()
     end)
+    local bMenuMus
+    local function textoMenuMus()
+        return musicaMenuActiva and "Musica del menu: activada. Toca para desactivar" or "Musica del menu: desactivada. Toca para activar"
+    end
+    bMenuMus = boton(textoMenuMus(), textoMenuMus(), 0xFF5E35B1, function()
+        musicaMenuActiva = not musicaMenuActiva
+        local ed = prefs.edit()
+        ed.putBoolean("musicaMenu", musicaMenuActiva)
+        ed.commit()
+        if musicaMenuActiva then
+            iniciarMusicaMenu()
+        else
+            detenerMusicaMenu()
+        end
+        bMenuMus.setText(textoMenuMus())
+        bMenuMus.setContentDescription(textoMenuMus())
+        hablar(musicaMenuActiva and "Musica del menu activada." or "Musica del menu desactivada.")
+    end)
     local bMusica
     local function textoMusica()
-        return musicaActiva and "Musica de ambiente: activada. Toca para desactivar" or "Musica de ambiente: desactivada. Toca para activar"
+        return musicaActiva and "Ambiente de la pelea: activado. Toca para desactivar" or "Ambiente de la pelea: desactivado. Toca para activar"
     end
     bMusica = boton(textoMusica(), textoMusica(), 0xFF5E35B1, function()
         musicaActiva = not musicaActiva
@@ -310,7 +329,7 @@ mostrarMenu = function()
         end
         bMusica.setText(textoMusica())
         bMusica.setContentDescription(textoMusica())
-        hablar(musicaActiva and "Musica activada." or "Musica desactivada.")
+        hablar(musicaActiva and "Ambiente de la pelea activado." or "Ambiente de la pelea desactivado.")
     end)
     boton("Ver reglas", "Ver las reglas del juego", 0xFF757575, function()
         mostrarReglas(false)
