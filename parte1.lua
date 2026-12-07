@@ -16,6 +16,7 @@ local prefs = service.getSharedPreferences("BoxeoPrefs", 0)
 local nombre = tostring(prefs.getString("nombre", ""))
 local token = tostring(prefs.getString("token", ""))
 local musicaActiva = prefs.getBoolean("musica", true)
+local musicaMenuActiva = prefs.getBoolean("musicaMenu", true)
 
 local codigoSala = nil
 local ultimoEvento = -1
@@ -38,6 +39,8 @@ local consultarSala
 local DIRECCIONES = {"arriba", "centro", "derecha", "izquierda", "abajo"}
 
 local REGLAS = "Bienvenido al juego de boxeo.\n\n" ..
+    "Que es este juego:\n" ..
+    "- Es un juego de boxeo en linea para Jieshuo. Peleas por turnos contra amigos, otras personas o bots, ganas monedas y mejoras tus guantes y trajes.\n\n" ..
     "Como se juega:\n" ..
     "- Son dos luchadores por sala. Uno crea la sala y comparte el codigo. El otro se une con ese codigo.\n" ..
     "- Antes de empezar, cada uno elige su color: rojo o azul. Si el otro ya eligio uno, te queda el otro.\n" ..
@@ -49,10 +52,15 @@ local REGLAS = "Bienvenido al juego de boxeo.\n\n" ..
     "- Ganar una pelea en linea te da 3 monedas. Con monedas compras guantes y trajes mejores en la tienda.\n" ..
     "- Si pasas 2 minutos sin atacar en tu turno, pierdes.\n" ..
     "- La pelea dura maximo 10 minutos. Si se acaba el tiempo, gana quien tenga mas rounds. Si empatan, gana quien tenga mas vida. Si todo es igual, queda empate.\n" ..
-    "- Cada victoria suma al ranking de los 5 mejores luchadores.\n\n" ..
+    "- Cada victoria suma al ranking. Cada semana hay un top 5 con premios, y hay misiones diarias.\n\n" ..
     "Normas:\n" ..
-    "- No se permiten nombres groseros ni sexuales.\n" ..
-    "- El administrador puede expulsar a quien no cumpla las reglas."
+    "- Respeta a los demas. No se permiten nombres ni mensajes groseros o sexuales.\n" ..
+    "- No compartas datos personales en los chats: telefono, direccion, contrasenas.\n" ..
+    "- Solo cuentan 3 victorias al dia contra el mismo rival.\n" ..
+    "- El administrador puede advertir o expulsar a quien no cumpla las reglas.\n\n" ..
+    "Aviso importante sobre el servidor:\n" ..
+    "- Este juego es gratuito y usa un servidor con cupo limitado. Si hay demasiados jugadores a la vez, veras el aviso de servidor lleno. Intenta de nuevo en unos minutos.\n" ..
+    "- A veces puede haber mantenimiento, y puede haber errores. Es un proyecto hecho por un aficionado. Gracias por tu paciencia."
 
 local function hablar(t)
     service.asyncSpeak(t)
@@ -111,7 +119,8 @@ SONIDOS.golpe = SONIDOS.golpe_basico
 SONIDOS.critico = SONIDOS.critico_basico
 
 local function codificarNombre(n)
-    return (PREFIJO_SON .. n):gsub("[^%w%-%._~]", function(c)
+    local completo = n:find("^ElevenLabs_") and n or (PREFIJO_SON .. n)
+    return completo:gsub("[^%w%-%._~]", function(c)
         return string.format("%%%02X", string.byte(c))
     end)
 end
@@ -202,9 +211,71 @@ local function precargarEfectos()
     end
 end
 
+local MUSICAS = {
+    "ElevenLabs_audio_elevenlabs-music-v2-5_Energetic motiv_2026-12-07T20_49_00 (1).mp3",
+    "ElevenLabs_audio_elevenlabs-music-v2-5_Energetic motiv_2026-12-07T20_49_17 (1).mp3"
+}
+local mm = nil
+local menuSuena = false
+local menuIdx = 0
+local siguienteMenu
+
+local function detenerMusicaMenu()
+    menuSuena = false
+    if mm then
+        pcall(function() mm.release() end)
+        mm = nil
+    end
+end
+
+siguienteMenu = function()
+    pcall(function()
+        if mm then
+            pcall(function() mm.release() end)
+            mm = nil
+        end
+        if not menuSuena then
+            return
+        end
+        menuIdx = menuIdx % #MUSICAS + 1
+        local m = MediaPlayer()
+        mm = m
+        m.setDataSource(URL_SONIDOS .. codificarNombre(MUSICAS[menuIdx]))
+        m.setVolume(0.2, 0.2)
+        m.setOnPreparedListener(luajava.createProxy("android.media.MediaPlayer$OnPreparedListener", {
+            onPrepared = function(mp)
+                if menuSuena then
+                    mp.start()
+                end
+            end
+        }))
+        m.setOnCompletionListener(luajava.createProxy("android.media.MediaPlayer$OnCompletionListener", {
+            onCompletion = function(mp)
+                siguienteMenu()
+            end
+        }))
+        m.setOnErrorListener(luajava.createProxy("android.media.MediaPlayer$OnErrorListener", {
+            onError = function(mp, a, b)
+                return true
+            end
+        }))
+        m.prepareAsync()
+    end)
+end
+
+local function iniciarMusicaMenu()
+    if not musicaMenuActiva or menuSuena then
+        return
+    end
+    menuSuena = true
+    menuIdx = math.random(0, #MUSICAS - 1)
+    siguienteMenu()
+end
+
 local archivoAmbiente = nil
 
 local function iniciarMusica()
+    detenerMusicaMenu()
     if not musicaActiva then
         return
     end
@@ -232,6 +303,7 @@ local function detenerMusica()
 end
 
 local function liberarSonidos()
+    detenerMusicaMenu()
     for k, e in pairs(reproductores) do
         pcall(function()
             e.pendiente = false
@@ -381,6 +453,7 @@ local function espaciar(codigo)
 end
 
 local function entrarSala(codigo)
+    detenerMusicaMenu()
     codigoSala = tostring(codigo)
     ultimoEvento = -1
     claveFase = ""
