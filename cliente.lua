@@ -1,9 +1,9 @@
--- VERSION: 9
--- NOTAS: Dos musicas nuevas de fondo en el menu (se pueden apagar aparte del ambiente de la pelea). Pantalla de bienvenida con que es el juego, normas y aviso del servidor.
+-- VERSION: 10
+-- NOTAS: Cuentas con nombre y contrasena (crear cuenta, iniciar sesion, cerrar sesion), aviso para poner contrasena, y aviso de servidor lleno.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v4_sala.lua", "v4_menu.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v4_sala.lua", "v7_cuentas.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
