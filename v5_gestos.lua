@@ -4,6 +4,7 @@ import "java.lang.System"
 
 local gestosActivos = prefs.getBoolean("gestos", false)
 local ventanaGestos = nil
+local dedosUltimo = 0
 
 local function cerrarGestos()
     local d = ventanaGestos
@@ -21,8 +22,9 @@ local function ahoraMs()
     return os.clock() * 1000
 end
 
--- alGesto recibe: "arriba", "abajo", "izquierda", "derecha", "centro" (toque con dos dedos),
--- "estado" (toque con tres dedos) o "uno" (deslizo solo un dedo).
+-- alGesto recibe: "arriba", "abajo", "izquierda", "derecha" (con uno o dos dedos, como en el
+-- plugin de futbol; dedosUltimo dice cuantos dedos se vieron), "centro" (toque con dos dedos),
+-- "estado" (toque con tres dedos) o "uno" (toque con un solo dedo, se ignora).
 local function detectorGestos(devolver, alGesto)
     local densidad = 2
     pcall(function() densidad = service.getResources().getDisplayMetrics().density end)
@@ -55,11 +57,8 @@ local function detectorGestos(devolver, alGesto)
             sx = x, sy = y, x = x, y = y, px = x, py = y, pd = 0}
     end
     local function dar(dx, dy)
-        if est.maxN >= 2 then
-            alGesto(direccion(dx, dy))
-        else
-            alGesto("uno")
-        end
+        dedosUltimo = est.maxN
+        alGesto(direccion(dx, dy))
     end
     return luajava.createProxy("android.view.View$OnTouchListener", {
         onTouch = function(vista, ev)
@@ -113,6 +112,8 @@ local function detectorGestos(devolver, alGesto)
                             alGesto("estado")
                         elseif est.maxN == 2 then
                             alGesto("centro")
+                        else
+                            alGesto("uno")
                         end
                     end
                     est.activo = false
@@ -170,15 +171,17 @@ local function abrirGestos(ayuda, alGesto, botones, decir)
 end
 
 local function probarGestos()
-    local abierto = abrirGestos("Prueba de gestos. Desliza con dos dedos hacia cualquier lado, toca con dos dedos, o toca con tres dedos. Te dire lo que detecto.", function(g)
+    local abierto = abrirGestos("Prueba de gestos. Desliza con dos dedos hacia cualquier lado, toca con dos dedos, o toca con tres dedos. Te dire lo que detecto y cuantos dedos vi.", function(g)
         if g == "centro" then
             hablar("Toque con dos dedos. Esto sirve para el centro.")
         elseif g == "estado" then
             hablar("Toque con tres dedos.")
         elseif g == "uno" then
-            hablar("Detecte solo un dedo.")
-        else
+            hablar("Toque con un dedo.")
+        elseif dedosUltimo >= 2 then
             hablar("Dos dedos hacia " .. g)
+        else
+            hablar("Un dedo hacia " .. g .. ". Tambien cuenta.")
         end
     end, {
         {"Cerrar la prueba", function()
