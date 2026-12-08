@@ -32,7 +32,9 @@ local raiz = nil
 local vSala = {}
 local perfil = nil
 
-local mostrarReglas, mostrarNombre, mostrarMenu, mostrarUnirse, mostrarTop, mostrarSala
+local mostrarReglas, mostrarBienvenida, mostrarMenu, mostrarUnirse, mostrarTop, mostrarSala
+local mostrarCrearCuenta, mostrarIniciarSesion, mostrarPonerClave, mostrarCerrarSesion, mostrarLleno
+local llenoMostrado = false
 local mostrarTienda, mostrarEquipo, listaArticulos
 local consultarSala
 
@@ -56,6 +58,7 @@ local REGLAS = "Bienvenido al juego de boxeo.\n\n" ..
     "Normas:\n" ..
     "- Respeta a los demas. No se permiten nombres ni mensajes groseros o sexuales.\n" ..
     "- No compartas datos personales en los chats: telefono, direccion, contrasenas.\n" ..
+    "- Pon una contrasena a tu cuenta para poder recuperarla si cambias de telefono. No uses una contrasena que uses en otros sitios.\n" ..
     "- Solo cuentan 3 victorias al dia contra el mismo rival.\n" ..
     "- El administrador puede advertir o expulsar a quien no cumpla las reglas.\n\n" ..
     "Aviso importante sobre el servidor:\n" ..
@@ -336,6 +339,13 @@ local function pedir(accion, extra, alRecibir)
             hablar("El servidor respondio algo que no entiendo.")
             return
         end
+        if obj.optBoolean("lleno") then
+            if not llenoMostrado then
+                llenoMostrado = true
+                mostrarLleno(cad(obj, "mensaje"))
+            end
+            return
+        end
         if obj.optBoolean("pausado") then
             hablar(cad(obj, "mensaje"))
             return
@@ -355,6 +365,7 @@ local function leerPerfil(obj)
         trajes = aLista(p.getJSONArray("trajes")),
         eqG = p.optInt("eqG"),
         eqT = p.optInt("eqT"),
+        tieneClave = p.optBoolean("tieneClave"),
         catG = {},
         catT = {},
     }
