@@ -1,9 +1,9 @@
--- VERSION: 10
--- NOTAS: Cuentas con nombre y contrasena (crear cuenta, iniciar sesion, cerrar sesion), aviso para poner contrasena, y aviso de servidor lleno.
+-- VERSION: 11
+-- NOTAS: Nueva opcion en el menu: Jugar con dos dedos (desliza con dos dedos para golpear y cubrirte, toque con dos dedos para el centro). Viene desactivada. Tambien hay un boton para probar los gestos.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v4_sala.lua", "v7_cuentas.lua", "v4_menu.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v5_gestos.lua", "v4_sala.lua", "v7_cuentas.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
