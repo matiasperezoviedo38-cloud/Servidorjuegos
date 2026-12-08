@@ -34,9 +34,13 @@ const {
   MAX_BOTS_DIA,
   botsUsados,
   crearSalaBot,
+  MSG_LLENO,
+  servidorLleno,
 } = require("../lib/base.js");
 const { chatMundo, chatSala } = require("../lib/chat.js");
 const { admin, est } = require("../lib/admin.js");
+const { iniciar, ponerClave } = require("../lib/cuentas.js");
+const { claveBuena, poner } = require("../lib/clave.js");
 
 module.exports = async (req, res) => {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -83,11 +87,14 @@ module.exports = async (req, res) => {
     if (q.accion === "registrar") {
       const v = validarNombre(q.nombre);
       if (v.error) return fallo(v.error);
+      if (!claveBuena(q.clave)) return fallo("La contrasena debe tener entre 6 y 40 caracteres.");
       if (await redis(["GET", "ban:" + v.llave])) {
         return fallo("Ese nombre no esta permitido. Elige otro.");
       }
+      if (await servidorLleno(null)) return fallo(MSG_LLENO);
       const token = crypto.randomBytes(12).toString("hex");
       const usuario = completarUsuario({ nombre: v.nombre, hash: hashToken(token) });
+      poner(usuario, q.clave);
       const r = await redis(["SET", "u:" + v.llave, JSON.stringify(usuario), "NX"]);
       if (r !== "OK") return fallo("Ese nombre ya esta en uso. Elige otro.");
       await redis(["ZINCRBY", "ranking", "0", v.nombre]);
@@ -95,12 +102,21 @@ module.exports = async (req, res) => {
       return responder({ ok: true, nombre: v.nombre, token: token });
     }
 
+    if (q.accion === "login") {
+      return responder(await iniciar(q));
+    }
+
     const yo = await autenticar(q);
+    if (yo && yo.lleno) return responder({ ok: false, lleno: true, mensaje: MSG_LLENO });
     if (!yo) return fallo("No se reconocio tu usuario. Reinstala o registrate de nuevo.");
 
     if (q.accion === "perfil") {
       const u = await leerUsuario(yo.llave);
       return responder({ ok: true, perfil: vistaPerfil(u) });
+    }
+
+    if (q.accion === "ponerclave") {
+      return responder(await ponerClave(yo, q));
     }
 
     if (q.accion === "comprar" || q.accion === "equipar") {
