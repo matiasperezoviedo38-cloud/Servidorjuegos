@@ -28,6 +28,67 @@ local function introCombate(lista, colores)
         ", se pone enfrente de el. La pelea empieza en. Tres. Dos. Uno. "
 end
 
+local estadoGesto = {enPelea = false, fase = "", soyAtacante = false, sin = false, resumen = ""}
+local ultimoGesto = 0
+local pidioAbandonar = 0
+
+local function gestoPelea(dir)
+    if dir == "uno" then
+        return
+    end
+    if dir == "estado" then
+        hablar(estadoGesto.resumen)
+        return
+    end
+    local t = ahoraMs()
+    if t - ultimoGesto < 700 then
+        return
+    end
+    ultimoGesto = t
+    if not estadoGesto.enPelea then
+        return
+    end
+    if estadoGesto.fase == "ataque" and estadoGesto.soyAtacante then
+        accionSala("atacar", "&dir=" .. dir)
+    elseif estadoGesto.fase == "defensa" and not estadoGesto.soyAtacante then
+        accionSala("defender", "&dir=" .. dir)
+    else
+        hablar("Todavia no puedes hacer eso. Espera tu turno.")
+    end
+end
+
+local function abrirPeleaGestos()
+    if ventanaGestos then
+        return
+    end
+    local ayuda = "Pelea con dos dedos. Desliza con dos dedos hacia arriba, abajo, izquierda o derecha. Toca con dos dedos para el centro. Toca con tres dedos para escuchar como va la pelea."
+    local abierto = abrirGestos(ayuda, gestoPelea, {
+        {"Usar los botones normales", function()
+            estadoGesto.sin = true
+            cerrarGestos()
+            hablar("Botones normales activados para esta pelea.")
+        end},
+        {"Abandonar la pelea", function()
+            local t = ahoraMs()
+            if t - pidioAbandonar < 6000 then
+                cerrarGestos()
+                pedir("salir", "&codigo=" .. tostring(codigoSala), function(obj)
+                    hablar("Abandonaste la pelea.")
+                    detenerMusica()
+                    mostrarMenu()
+                end)
+            else
+                pidioAbandonar = t
+                hablar("Si abandonas, pierdes la partida. Toca otra vez en menos de 6 segundos para confirmar.")
+            end
+        end}
+    }, false)
+    if not abierto then
+        estadoGesto.sin = true
+        hablar("No pude abrir los gestos de dos dedos. Usa los botones.")
+    end
+end
+
 local function mostrarSi(vista, cond)
     vista.setVisibility(cond and View.VISIBLE or View.GONE)
 end
@@ -231,6 +292,17 @@ local function dibujarSala(s)
     mostrarSi(vSala.salir, esperando)
     mostrarSi(vSala.abandonar, enPelea)
     mostrarSi(vSala.volver, fin)
+
+    estadoGesto.enPelea = enPelea
+    estadoGesto.fase = fase
+    estadoGesto.soyAtacante = (atacante == nombre)
+    estadoGesto.resumen = resumen
+    if enPelea and gestosActivos and not estadoGesto.sin then
+        abrirPeleaGestos()
+    elseif not enPelea then
+        estadoGesto.sin = false
+        cerrarGestos()
+    end
 end
 
 local function pintarChatSala(arr)
@@ -261,12 +333,14 @@ consultarSala = function()
     pedir("sala", "&codigo=" .. codigoSala, function(obj)
         if obj.optBoolean("sinsala") then
             hablar("La sala ya no existe.")
+            cerrarGestos()
             detenerMusica()
             mostrarMenu()
             return
         end
         if obj.optBoolean("expulsado") then
             hablar(cad(obj, "mensaje"))
+            cerrarGestos()
             detenerMusica()
             mostrarMenu()
             return
@@ -332,6 +406,8 @@ end
 
 mostrarSala = function()
     limpiar()
+    estadoGesto.sin = false
+    estadoGesto.enPelea = false
     vSala.titulo = texto("Sala " .. codigoSala, 22, true, 0xFF2196F3)
     vSala.estado = texto("Cargando la sala...", 16)
     vSala.eventos = texto("", 14, false, 0xFF444444)
