@@ -253,10 +253,28 @@ mostrarMenu = function()
     vMundo.activo = false
     texto("Boxeo. Hola, " .. nombre, 22, true, 0xFF2196F3)
     local monedas = texto("Monedas del luchador: ...", 16)
+    local avisoClave = LinearLayout(service)
+    avisoClave.setOrientation(LinearLayout.VERTICAL)
+    raiz.addView(avisoClave)
     pedir("perfil", "", function(obj)
         if obj.optBoolean("ok") then
             leerPerfil(obj)
             monedas.setText("Monedas del luchador: " .. perfil.monedas)
+            if not perfil.tieneClave then
+                local t = "Aviso: todavia no tienes contrasena. Ponla para poder entrar desde otro telefono. Toca aqui."
+                local b = Button(service)
+                b.setText(t)
+                b.setContentDescription(t)
+                b.setTextSize(16)
+                b.setBackgroundColor(0xFFC62828)
+                b.setTextColor(0xFFFFFFFF)
+                margen(b, 15)
+                b.onClick = function()
+                    mostrarPonerClave()
+                end
+                avisoClave.addView(b)
+                hablar("Aviso: todavia no tienes contrasena. Ponla para poder entrar desde otro telefono.")
+            end
         end
     end)
     boton("Crear sala privada", "Crear una sala privada con codigo", 0xFF4CAF50, function()
@@ -334,6 +352,9 @@ mostrarMenu = function()
     boton("Ver reglas", "Ver las reglas del juego", 0xFF757575, function()
         mostrarReglas(false)
     end)
+    boton("Cerrar sesion", "Cerrar sesion de esta cuenta", 0xFF455A64, function()
+        mostrarCerrarSesion()
+    end)
     boton("Salir del juego", "Cerrar el juego", 0xFFD32F2F, function()
         hablar("Saliendo del juego")
         dlg.dismiss()
@@ -341,45 +362,13 @@ mostrarMenu = function()
     consultarNotis()
 end
 
-mostrarNombre = function()
-    limpiar()
-    texto("Elige tu nombre de usuario", 22, true, 0xFF2196F3)
-    texto("Debe tener entre 3 y 20 caracteres. No se permiten nombres groseros ni sexuales.", 14)
-    local escrito = ""
-    local etiqueta = texto("Nombre: todavia no escrito", 16)
-    boton("Escribir mi nombre", "Escribir mi nombre de usuario", 0xFF2196F3, function()
-        ventanaTexto("Tu nombre de usuario", "Escribe tu nombre de usuario", false, function(v)
-            escrito = v
-            etiqueta.setText("Nombre: " .. v)
-            hablar("Tu nombre es " .. v)
-        end)
-    end)
-    boton("Confirmar nombre", "Confirmar mi nombre de usuario", 0xFF4CAF50, function()
-        if #escrito < 3 then
-            hablar("Escribe un nombre de al menos 3 letras.")
-            return
-        end
-        pedir("registrar", "&nombre=" .. enc(escrito), function(obj)
-            if obj.optBoolean("ok") then
-                nombre = cad(obj, "nombre")
-                token = cad(obj, "token")
-                guardarUsuario()
-                hablar("Listo, " .. nombre .. ". Ya puedes jugar.")
-                mostrarMenu()
-            else
-                hablar(cad(obj, "mensaje"))
-            end
-        end)
-    end)
-end
-
 mostrarReglas = function(primeraVez)
     limpiar()
     texto("Reglas del juego de boxeo", 22, true, 0xFF2196F3)
     texto(REGLAS, 15)
     if primeraVez then
-        boton("Iniciar", "Iniciar y elegir mi nombre de usuario", 0xFF4CAF50, function()
-            mostrarNombre()
+        boton("Iniciar", "Continuar para crear cuenta o iniciar sesion", 0xFF4CAF50, function()
+            mostrarBienvenida()
         end)
     else
         boton("Atras", "Volver al menu", 0xFF757575, function()
