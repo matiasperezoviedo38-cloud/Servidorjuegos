@@ -248,6 +248,7 @@ end
 
 mostrarMenu = function()
     limpiar()
+    cerrarGestos()
     iniciarMusicaMenu()
     codigoSala = nil
     vMundo.activo = false
@@ -314,6 +315,22 @@ mostrarMenu = function()
     end)
     boton("Misiones diarias", "Ver las misiones del dia", 0xFF7B1FA2, function()
         mostrarMisiones()
+    end)
+    local bGestos
+    local function textoGestos()
+        return gestosActivos and "Jugar con dos dedos: activado. Toca para desactivar" or "Jugar con dos dedos: desactivado. Toca para activar"
+    end
+    bGestos = boton(textoGestos(), textoGestos(), 0xFF5E35B1, function()
+        gestosActivos = not gestosActivos
+        local ed = prefs.edit()
+        ed.putBoolean("gestos", gestosActivos)
+        ed.commit()
+        bGestos.setText(textoGestos())
+        bGestos.setContentDescription(textoGestos())
+        hablar(gestosActivos and "Jugar con dos dedos activado. En la pelea, desliza con dos dedos hacia arriba, abajo, izquierda o derecha, y toca con dos dedos para el centro." or "Jugar con dos dedos desactivado. Usaras los botones.")
+    end)
+    boton("Probar los gestos de dos dedos", "Probar los gestos de dos dedos", 0xFF5E35B1, function()
+        probarGestos()
     end)
     local bMenuMus
     local function textoMenuMus()
@@ -394,6 +411,7 @@ local function abrir()
     end)
     dlg.setOnDismissListener(function()
         activo = false
+        cerrarGestos()
         liberarSonidos()
     end)
     dlg.show()
