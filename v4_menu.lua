@@ -329,9 +329,6 @@ mostrarMenu = function()
         bGestos.setContentDescription(textoGestos())
         hablar(gestosActivos and "Jugar con dos dedos activado. En la pelea, desliza con dos dedos hacia arriba, abajo, izquierda o derecha, y toca con dos dedos para el centro." or "Jugar con dos dedos desactivado. Usaras los botones.")
     end)
-    boton("Probar los gestos de dos dedos", "Probar los gestos de dos dedos", 0xFF5E35B1, function()
-        probarGestos()
-    end)
     local bMenuMus
     local function textoMenuMus()
         return musicaMenuActiva and "Musica del menu: activada. Toca para desactivar" or "Musica del menu: desactivada. Toca para activar"
