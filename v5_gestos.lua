@@ -24,7 +24,8 @@ end
 
 -- alGesto recibe: "arriba", "abajo", "izquierda", "derecha" (con uno o dos dedos, como en el
 -- plugin de futbol; dedosUltimo dice cuantos dedos se vieron), "centro" (toque con dos dedos),
--- "estado" (toque con tres dedos) o "uno" (toque con un solo dedo, se ignora).
+-- y "estado" (toque con cuatro dedos). Con el lector de pantalla activo, el toque de dos dedos
+-- del lector llega aqui como un toque (se usa como "centro"); un toque normal de un dedo no llega.
 local function detectorGestos(devolver, alGesto)
     local densidad = 2
     pcall(function() densidad = service.getResources().getDisplayMetrics().density end)
@@ -108,12 +109,10 @@ local function detectorGestos(devolver, alGesto)
                             dar(rx, ry)
                         end
                     elseif a == 1 and est.pd < umbral / 2 then
-                        if est.maxN >= 3 then
+                        if est.maxN >= 4 then
                             alGesto("estado")
-                        elseif est.maxN == 2 then
-                            alGesto("centro")
                         else
-                            alGesto("uno")
+                            alGesto("centro")
                         end
                     end
                     est.activo = false
@@ -173,11 +172,9 @@ end
 local function probarGestos()
     local abierto = abrirGestos("Prueba de gestos. Desliza con dos dedos hacia cualquier lado, toca con dos dedos, o toca con tres dedos. Te dire lo que detecto y cuantos dedos vi.", function(g)
         if g == "centro" then
-            hablar("Toque con dos dedos. Esto sirve para el centro.")
+            hablar("Toque. Esto sirve para el centro.")
         elseif g == "estado" then
-            hablar("Toque con tres dedos.")
-        elseif g == "uno" then
-            hablar("Toque con un dedo.")
+            hablar("Toque con cuatro dedos.")
         elseif dedosUltimo >= 2 then
             hablar("Dos dedos hacia " .. g)
         else
