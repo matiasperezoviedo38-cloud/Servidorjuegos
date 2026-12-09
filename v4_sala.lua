@@ -380,13 +380,28 @@ local function programarReloj()
                 if not activo then
                     return
                 end
-                local espera = 15000
+                -- Si pasan minutos sin tocar nada, se consulta mas despacio para gastar menos.
+                local ocioso = os.time() - ultimoToque
+                local espera = 20000
+                if ocioso > 180 then
+                    espera = 60000
+                end
                 if codigoSala and vSala.estado then
                     consultarSala()
                     espera = intervalo
+                    if intervalo > 2000 then
+                        if ocioso > 240 then
+                            espera = 8000
+                        else
+                            espera = 4000
+                        end
+                    end
                 elseif vMundo.activo then
                     refrescarMundo()
-                    espera = 4000
+                    espera = 5000
+                    if ocioso > 120 then
+                        espera = 15000
+                    end
                 else
                     consultarNotis()
                 end
