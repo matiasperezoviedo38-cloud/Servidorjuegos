@@ -25,6 +25,7 @@ local estadoPrevio = ""
 local jugadoresPrevios = -1
 local activo = true
 local relojIniciado = false
+local ultimoToque = os.time()
 local intervalo = 3500
 local ultimoErrorRed = 0
 local dlg = nil
@@ -411,6 +412,7 @@ local function boton(etiqueta, descripcion, color, accion)
     b.setTextColor(0xFFFFFFFF)
     margen(b, 15)
     b.onClick = function()
+        ultimoToque = os.time()
         accion()
     end
     raiz.addView(b)
@@ -437,6 +439,7 @@ local function campo(pista, numerico)
     e.setPadding(20, 20, 20, 20)
     margen(e, 20)
     e.onClick = function()
+        ultimoToque = os.time()
         mostrarTeclado(e)
     end
     raiz.addView(e)
