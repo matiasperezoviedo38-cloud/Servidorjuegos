@@ -1,5 +1,5 @@
--- VERSION: 11
--- NOTAS: Nueva opcion en el menu: Jugar con dos dedos (desliza con dos dedos para golpear y cubrirte, toque con dos dedos para el centro). Viene desactivada. Tambien hay un boton para probar los gestos.
+-- VERSION: 12
+-- NOTAS: Ahora el juego gasta menos datos del servidor cuando lo dejas abierto sin tocar nada. Las peleas siguen igual de rapidas.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
