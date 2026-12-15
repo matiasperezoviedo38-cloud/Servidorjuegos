@@ -1,6 +1,8 @@
 -- ===== Social: ventanas, avisos y amigos =====
 local notiMostrada = nil
 local consultarNotis
+local vSoporte = {activo = false, cant = -1}
+local mostrarSoporte, mostrarRenombrar, refrescarSoporte
 
 local function menuOpciones(titulo, opciones, textoCancelar, alCerrar)
     local layout = LinearLayout(service)
@@ -189,6 +191,27 @@ local function mostrarNotificacion(n)
         menuOpciones(de .. " te reta a una pelea.", {
             {"Aceptar el reto", function() responderNoti(id, true) end},
             {"Rechazar el reto", function() responderNoti(id, false) end},
+        }, "Mas tarde", alCerrar)
+    elseif tipo == "advertencia" then
+        menuOpciones(cad(n, "texto"), {
+            {"Entendido", function() responderNoti(id, false) end},
+            {"Hablar con el administrador", function()
+                responderNoti(id, false)
+                mostrarSoporte()
+            end},
+        }, "Mas tarde", alCerrar)
+    elseif tipo == "renombrar" then
+        menuOpciones(cad(n, "texto"), {
+            {"Elegir mi nombre nuevo", function() mostrarRenombrar() end},
+            {"Hablar con el administrador", function() mostrarSoporte() end},
+        }, "Mas tarde", alCerrar)
+    elseif tipo == "soporte" then
+        menuOpciones(cad(n, "texto"), {
+            {"Abrir el chat con el administrador", function()
+                responderNoti(id, false)
+                mostrarSoporte()
+            end},
+            {"Entendido", function() responderNoti(id, false) end},
         }, "Mas tarde", alCerrar)
     else
         menuOpciones(cad(n, "texto"), {
