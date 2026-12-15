@@ -23,6 +23,7 @@ local NOM_T = {
   "Casco y peto", "Armadura ligera", "Armadura de campeon", "Traje legendario",
 }
 local pantallaEntrada, menuPrincipal, pantallaUsuarios, pantallaUsuario
+local EXT = {}
 local function hablar(t)
   service.asyncSpeak(t)
 end
@@ -415,6 +416,18 @@ pantallaUsuario = function(n)
         hacer("adm_advertir", "&nombre=" .. enc(nom) .. "&texto=" .. enc(v), volver)
       end)
     end)
+    boton("Pedir cambio de nombre", nil, NA, function()
+      confirmar("Pedirle a " .. nom .. " que elija un nombre nuevo?", function()
+        hacer("adm_pedirnombre", "&nombre=" .. enc(nom), volver)
+      end)
+    end)
+    boton("Ver su conversacion", nil, AZ, function()
+      if EXT.conversacion then
+        EXT.conversacion(nom)
+      else
+        hablar("Todavia cargando. Intenta otra vez en un momento.")
+      end
+    end)
     if expulsado then
       boton("Perdonar", nil, VE, function()
         confirmar("Perdonar a " .. nom .. "?", function()
@@ -521,6 +534,14 @@ menuPrincipal = function()
     boton("Usuarios registrados", nil, AZ, function()
       pantallaUsuarios(0, "")
     end)
+    local sn = o.optInt("sopnuevos")
+    boton("Mensajes de jugadores" .. (sn > 0 and (". Nuevos: " .. sn) or ""), nil, sn > 0 and VE or AZ, function()
+      if EXT.soporte then
+        EXT.soporte()
+      else
+        hablar("Todavia cargando. Intenta otra vez en un momento.")
+      end
+    end)
     boton("Advertencias", nil, AZ, pantallaAdvertencias)
     boton("Expulsados", nil, AZ, pantallaExpulsados)
     boton("Salas activas", nil, AZ, pantallaSalas)
@@ -529,51 +550,3 @@ menuPrincipal = function()
     boton("Registro de acciones", nil, AZ, pantallaRegistro)
     if pausado then
       boton("Reanudar el servidor", nil, VE, function()
-        confirmar("Reanudar el servidor?", function()
-          hacer("adm_pausa", "&valor=0", menuPrincipal)
-        end)
-      end)
-    else
-      boton("Pausar el servidor", nil, NA, function()
-        confirmar("Pausar el servidor? Nadie podra jugar.", function()
-          hacer("adm_pausa", "&valor=1", menuPrincipal)
-        end)
-      end)
-    end
-    boton("Vaciar el chat mundial", nil, NA, function()
-      confirmar("Borrar todo el chat mundial?", function()
-        hacer("adm_vaciarchat", "", nil)
-      end)
-    end)
-    boton("Cambiar mi clave", nil, GR, pantallaCambiarClave)
-    boton("Salir del panel", nil, RO, function()
-      hablar("Saliendo del panel")
-      dlg.dismiss()
-    end)
-    hablar("Conectados " .. con .. ". Registrados " .. reg .. ".")
-  end)
-end
-local function abrir()
-  raiz = LinearLayout(service)
-  raiz.setOrientation(LinearLayout.VERTICAL)
-  raiz.setPadding(30, 30, 30, 30)
-  raiz.setBackgroundColor(0xFFFFFFFF)
-  local scroll = ScrollView(service)
-  scroll.addView(raiz)
-  dlg = LuaDialog(service)
-  dlg.setView(scroll)
-  pcall(function()
-    local w = dlg.getWindow()
-    w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-    w.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-  end)
-  dlg.setOnDismissListener(function()
-    activo = false
-    clave = ""
-  end)
-  dlg.show()
-  hablar("Panel de administracion")
-  pantallaEntrada()
-end
-abrir()
