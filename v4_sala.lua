@@ -402,6 +402,12 @@ local function programarReloj()
                     if ocioso > 120 then
                         espera = 15000
                     end
+                elseif vSoporte.activo then
+                    refrescarSoporte()
+                    espera = 8000
+                    if ocioso > 120 then
+                        espera = 30000
+                    end
                 else
                     consultarNotis()
                 end
