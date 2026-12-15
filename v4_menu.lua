@@ -252,6 +252,7 @@ mostrarMenu = function()
     iniciarMusicaMenu()
     codigoSala = nil
     vMundo.activo = false
+    vSoporte.activo = false
     texto("Boxeo. Hola, " .. nombre, 22, true, 0xFF2196F3)
     local monedas = texto("Monedas del luchador: ...", 16)
     local avisoClave = LinearLayout(service)
@@ -362,6 +363,9 @@ mostrarMenu = function()
         bMusica.setText(textoMusica())
         bMusica.setContentDescription(textoMusica())
         hablar(musicaActiva and "Ambiente de la pelea activado." or "Ambiente de la pelea desactivado.")
+    end)
+    boton("Hablar con el administrador", "Escribirle un mensaje al administrador", 0xFF00796B, function()
+        mostrarSoporte()
     end)
     boton("Ver reglas", "Ver las reglas del juego", 0xFF757575, function()
         mostrarReglas(false)
