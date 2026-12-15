@@ -1,9 +1,9 @@
--- VERSION: 12
--- NOTAS: Ahora el juego gasta menos datos del servidor cuando lo dejas abierto sin tocar nada. Las peleas siguen igual de rapidas.
+-- VERSION: 13
+-- NOTAS: Nuevo boton en el menu: Hablar con el administrador. Puedes escribirle y el te responde dentro del juego. Si el administrador te pide cambiar tu nombre, podras elegir uno nuevo.
 local BASE = "https://raw.githubusercontent.com/matiasperezoviedo38-cloud/Servidorjuegos/main/"
 local prefs = service.getSharedPreferences("BoxeoPartes", 0)
 local cargar = loadstring or load
-local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v5_gestos.lua", "v4_sala.lua", "v7_cuentas.lua", "v4_menu.lua"}
+local NOMBRES = {"parte1.lua", "v4_social.lua", "v5_chat.lua", "v6_publicas.lua", "v5_gestos.lua", "v4_sala.lua", "v7_cuentas.lua", "v8_soporte.lua", "v4_menu.lua"}
 local marca = "?t=" .. os.time()
 
 local function correr(partes)
