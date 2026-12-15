@@ -40,6 +40,7 @@ const {
 const { chatMundo, chatSala } = require("../lib/chat.js");
 const { admin, est } = require("../lib/admin.js");
 const { iniciar, ponerClave } = require("../lib/cuentas.js");
+const soporte = require("../lib/soporte.js");
 const { claveBuena, poner } = require("../lib/clave.js");
 
 module.exports = async (req, res) => {
@@ -145,6 +146,10 @@ module.exports = async (req, res) => {
       }
       await guardarUsuario(yo.llave, u);
       return responder({ ok: true, mensaje: mensaje, perfil: vistaPerfil(u) });
+    }
+
+    if (q.accion === "soporte_enviar" || q.accion === "soporte_leer" || q.accion === "cambiarnombre") {
+      return responder(await soporte.jugador(q, yo));
     }
 
     if (q.accion === "notis") {
